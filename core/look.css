@@ -1,0 +1,24 @@
+/* Study Clash: the look the phone, the laptop and the join page share (D-46, D-47).
+   Black, white and one yellow. Yellow marks you and your next action; green only means someone is studying right now.
+   The one exception is the room you study in: while you focus, the picture is the page (site/scene/). */
+@font-face{font-family:Hanken;font-weight:300;font-display:swap;src:url(../fonts/hanken-grotesk-latin-300-normal.woff2) format("woff2")}
+@font-face{font-family:Hanken;font-weight:400 700;font-display:swap;src:url(../fonts/hanken-grotesk-latin-500-normal.woff2) format("woff2")}
+:root{color-scheme:dark;
+  --bg:#000; --surface:#1c1c1e; --surface2:#2c2c2e; --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.36);
+  --t1:#fff; --t2:#a9a9b2; --t3:#8e8e96; --hair:rgba(255,255,255,.1); --edge:rgba(255,255,255,.16);
+  --acc:#ffd60a; --acc2:#ffe04a; --acc-ink:#1a1500; --live:#30d158; --bad:#ff7a72; --orange:#ff9f0a; --rest:#64d2ff;
+  /* six sizes of text and nothing in between (the sixth is the clock) */
+  --s1:14px; --s2:16px; --s3:20px; --s4:28px; --s5:44px; --clock:176px;
+  /* one spacing scale: 4 8 12 16 24 32 48. Corners: 12 for fields, 24 for cards, round for buttons */
+  --ease:cubic-bezier(.25,.8,.3,1);
+  --font:Hanken,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+/* the glass tab bar, the same on both */
+.glassbar{background:rgba(22,22,24,.72);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid var(--edge);border-radius:32px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),0 12px 32px rgba(0,0,0,.4)}
+/* the little desk lamp beside a name: lit means studying now */
+.lampi{display:block;width:32px;height:32px;flex:none;overflow:visible}
+.lampi path{fill:none;stroke:var(--t3);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lampi .head{fill:var(--t3)}
+.lampi .beam{stroke:none;fill:url(#beam);opacity:0}
+.lampi.lit path{stroke:var(--acc)}.lampi.lit .head{fill:var(--acc)}.lampi.lit .beam{opacity:1;stroke:none}
+@media (prefers-reduced-transparency:reduce){.glassbar{background:var(--surface2);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-contrast:more){:root{--t2:#d0d0d8;--t3:#b8b8c0;--hair:rgba(255,255,255,.3);--edge:rgba(255,255,255,.5)}}

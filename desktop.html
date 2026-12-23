@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; font-src 'self'; manifest-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; form-action 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Study Clash</title>
+<script src="core/device.js"></script>
+<link rel="preload" href="fonts/hanken-grotesk-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="core/look.css">
+<link rel="stylesheet" href="desktop.css">
+<link rel="stylesheet" href="core/welcome.css">
+<link rel="stylesheet" href="core/reward.css">
+<link rel="stylesheet" href="core/entrance.css">
+</head>
+<body>
+<div id="scene" aria-hidden="true"></div>
+<div id="cabin" aria-hidden="true"></div>
+<div id="roomScene" aria-hidden="true"></div>
+<div id="travelScene" aria-hidden="true"><div id="globe"></div><div id="spots"></div></div>
+<div id="boot" class="boot">Loading…</div>
+
+<section id="login" class="gate" hidden>
+  <div class="box gatebox">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M32 6a26 26 0 0 1 24.7 18"/><circle cx="56.7" cy="24" r="4"/></svg>
+    <h1>Study Clash</h1>
+    <p class="muted">Focus together. Win together.</p>
+    <form id="loginForm">
+      <label for="lu">Username</label>
+      <input id="lu" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+      <label for="lp">Password</label>
+      <div class="pw"><input id="lp" type="password" autocomplete="current-password" required><button type="button" class="btn" data-show="lp" aria-pressed="false">Show</button></div>
+      <button class="btn pri wide" type="submit" id="loginGo">Sign in</button>
+      <p id="loginErr" class="err" role="alert"></p>
+    </form>
+    <p><a href="join.html">Have an invite code? Join</a></p>
+    <p class="muted small">Forgot your password? Ask Pola.</p>
+  </div>
+</section>
+
+<section id="newpass" class="gate" hidden>
+  <div class="box gatebox">
+    <h1>New password</h1>
+    <p class="muted">Pola reset your password. Type the one you were given, then pick your own.</p>
+    <form id="npForm">
+      <input id="npUser" autocomplete="username" class="vh" tabindex="-1" aria-hidden="true" readonly>
+      <label for="npNow">Password you were given</label>
+      <input id="npNow" type="password" autocomplete="current-password" required>
+      <label for="npNew">Your new password, 10 characters or more</label>
+      <div class="pw"><input id="npNew" type="password" autocomplete="new-password" minlength="10" required><button type="button" class="btn" data-show="npNew" aria-pressed="false">Show</button></div>
+      <button class="btn pri wide" type="submit" id="npGo">Save password</button>
+      <p id="npErr" class="err" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<div id="app" hidden>
+<button class="brand" data-go="home" aria-label="Study Clash, go to Focus"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M32 6a26 26 0 0 1 24.7 18"/><circle cx="56.7" cy="24" r="4"/></svg><span>Study Clash</span></button>
+<header class="top"><button class="plain" id="profBtn" aria-haspopup="true" aria-expanded="false" aria-label="Your menu"></button></header>
+<div class="box slip profmenu" id="profMenu"><div class="pm-head" id="pmHead"></div><button class="pm-i" data-go="me">My stats</button><button class="pm-i" data-act="settings">Settings</button><button class="pm-i" data-act="rules">How it works</button><button class="pm-i" data-act="guide">Guide</button><button class="pm-i" data-go="admin" id="pmAdmin" hidden>Admin</button><button class="pm-i" data-act="logout">Log out</button></div>
+<div class="scenebar"><button class="plain" id="sceneBtn" aria-haspopup="true" aria-expanded="false"><span class="muted">Room</span><b id="sceneName">Night desk</b></button></div>
+<div class="box slip pop" id="scenePop" role="group" aria-label="Room"></div>
+
+<main>
+<section class="screen on" id="home">
+  <div class="people" id="friends"></div>
+  <div class="centre" id="centre">
+      <div class="ringbox" id="ringbox"><div id="clock" role="timer"></div><div class="line"><i id="fg"></i></div></div>
+      <p id="sub"></p>
+      <div class="chips slides" id="subj" role="group" aria-label="Subject"></div>
+      <div class="lengths"><div class="chips slides" id="mode" role="group" aria-label="Timer or Pomodoro"></div><div class="chips slides" id="goal" role="group" aria-label="Length"></div></div>
+      <div class="muted small" id="pomoInfo" hidden></div>
+      <div class="gorow">
+        <button class="go" id="go">Start focus</button><i class="gobreak"></i>
+        <button class="plain" id="breakBtn" hidden>Take a break</button>
+        <button class="plain" id="joinTg" data-act="joinTg" hidden>Show my timer to everyone</button>
+        <button class="plain" id="skipBtn" hidden>Skip the break</button>
+        <button class="plain" id="sndBtn" title="Focus sound plays only while the timer runs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg><span id="sndName">Rain</span></button>
+        <button class="plain" id="immBtn" title="Full screen (F)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none"/></svg><span>Full screen</span></button>
+      </div>
+      <button class="link" id="cancelBtn" hidden>Discard this session</button>
+  </div>
+  <div class="side">
+    <div><h3>Today <span class="tag t-go" id="liveN"></span></h3><div class="lb" id="lb"></div><p class="muted small" id="lbEmpty" hidden></p></div>
+  </div>
+</section>
+
+<section class="screen" id="rooms">
+  <div class="roomtop"><h1 id="roomTitle">Study room</h1><p class="muted" id="roomCount" role="status"></p><div class="chips slides" id="roomList" role="group" aria-label="Room"></div></div>
+  <div id="roomSeats"></div>
+  <div class="roomgo"><button class="go" id="roomGo">Take a seat</button><p class="small" id="roomNote"></p></div>
+</section>
+
+<section class="screen" id="travel"><div class="trip" id="trip"></div><div class="stops" id="stops"></div></section>
+
+<section class="screen" id="ranks"><div class="wrap">
+  <div class="headrow"><h1>Rankings</h1><div class="segs"><div class="seg slides" id="segPer" role="group" aria-label="Period"></div><div class="seg slides" id="segWho" role="group" aria-label="People or teams"></div></div></div>
+  <div class="podium" id="podium"></div>
+  <div class="card"><div class="rr dhead" id="rHead"></div><div class="rlist" id="rlist"></div><p class="muted" id="rEmpty" hidden></p></div>
+</div></section>
+
+<section class="screen" id="challenges"><div class="wrap">
+  <div class="headrow"><h1>Challenges</h1><button class="btn" data-act="rules">How it works</button></div>
+  <div class="banner" id="koBanner"></div>
+  <div class="row2"><div class="card" id="duelCard"></div><div class="card" id="togetherCard"></div></div>
+  <div class="row2"><div class="card" id="questCard"></div><div class="card" id="betCard"></div></div>
+  <div class="card" id="recentCard"></div>
+</div></section>
+
+<section class="screen" id="knockout"><div class="wrap">
+  <div class="headrow"><h1>Knockout</h1><button class="btn" data-act="rules">How it works</button></div>
+  <div id="koLive"></div>
+  <div class="card" id="koCard"><h3 id="koTitle">Bracket</h3><div id="bracket"></div><div id="koMaster"></div></div>
+</div></section>
+
+<section class="screen" id="me"><div class="wrap">
+  <div class="headrow"><h1>My stats</h1></div>
+  <div class="storyrow"><button class="storytile" id="storyTile"><div><div class="st-title" id="storyTitle">Your week as a film</div><div class="muted small" id="storySub"></div></div><span class="st-play btn">Play</span></button><button class="btn" id="storyNow" hidden>This week so far</button></div>
+  <div class="row2" style="--c:3" id="meStats"></div>
+  <div class="row2"><div class="card"><h3>This week, hours per day</h3><div class="week" id="myWeek"></div></div><div class="card"><h3>Subjects, with your level</h3><div id="mySub"></div></div></div>
+  <div class="row2"><div class="card"><h3>Your city <span class="tag" id="cityN"></span></h3><div class="city" id="city"></div><p class="muted small" id="cityNote"></p></div><div class="card"><h3>Personal records</h3><div id="recs"></div></div></div>
+  <div class="row2"><div class="card" id="shopCard"><h3>Shop <span class="tag t-gd" id="coins"></span></h3><p class="muted">Every 30 minutes you study earns a coin. Spend them on a shield or a booster.</p><button class="btn" data-act="shop">Open the shop</button></div><div class="card"><h3>Collection: crowns</h3><div id="coll"></div></div></div>
+  <div class="card"><h3>Recent sessions</h3><div id="sessLog"></div></div>
+</div></section>
+
+<section class="screen" id="admin"><div class="wrap">
+  <div class="headrow"><h1>Admin</h1></div>
+  <div class="row2">
+    <div class="card"><h3>Invite code</h3><p class="muted small">Friends type this to join. A new code stops the old one.</p><form id="codeForm" class="inline"><input id="inviteCode" maxlength="40" autocomplete="off" aria-label="Invite code"><button type="button" class="btn" data-act="newCode">New code</button><button class="btn pri" type="submit">Save</button></form></div>
+    <div class="card"><h3>Team quest</h3><p class="muted small">Hours each teammate must study in a week.</p><form id="questForm" class="inline"><input id="questHours" type="number" min="1" max="60" aria-label="Quest hours"><button class="btn pri" type="submit">Save</button></form></div>
+    <div class="card"><h3>Knockout</h3><p class="muted small" id="koNote"></p><div class="chips left" id="koPick" role="group" aria-label="Points to get in"></div></div>
+  </div>
+  <div class="card"><h3>Teams</h3><div id="adminTeams"></div><form id="teamForm" class="inline"><input id="newTeam" maxlength="24" placeholder="New team name" aria-label="New team name"><button class="btn" type="submit">Add team</button></form></div>
+  <div class="card"><h3>People</h3><div id="adminUsers"></div></div>
+  <div class="card" id="shuffleCard"><h3>Shuffle and reset teams</h3><p class="muted small" id="seasonNote"></p><button class="btn" data-act="shuffle">Make new random pairs</button></div>
+</div></section>
+</main>
+<div id="sweep" aria-hidden="true" hidden></div>
+
+<nav class="dock glassbar" id="dock" aria-label="Tabs"></nav>
+</div>
+
+<div class="sheet storysheet" id="storySheet" role="dialog" aria-modal="true" aria-label="Your week as a film"><canvas class="st-dots" aria-hidden="true"></canvas><canvas class="st-ink" aria-hidden="true"></canvas><p class="st-say" aria-live="polite"></p><button class="btn st-close" id="closeS">Close</button><div class="st-bar"><button class="st-b" id="prevS" aria-label="Previous part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="st-b" id="pauseS" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="st-pp" d="M9 6v12M15 6v12"/><path class="st-pl" d="M8 5.500l10 6.500-10 6.500z"/></svg></button><button class="st-b" id="nextS" aria-label="Next part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div class="st-parts" aria-hidden="true"></div><button class="btn" id="againS" hidden>Watch again</button></div></div>
+<div class="sheet" id="doneSheet" role="dialog" aria-modal="true" aria-label="Session complete"><div class="box donebox" id="doneBox"></div></div>
+<div class="sheet" id="modal" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
+<div class="sheet" id="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmText"><div class="box"><p id="confirmText"></p><input id="confirmInput" maxlength="24" aria-labelledby="confirmText"><div class="btns"><button class="btn" id="confirmNo">Cancel</button><button class="btn pri" id="confirmYes">OK</button></div></div></div>
+<button class="btn imm-exit" id="immExit">Exit full screen</button>
+<div class="ritual" id="ritual"><div class="rt-n" id="rtN">3</div><div class="rt-s" id="rtS"></div><button class="btn" id="rtCancel">Cancel</button></div>
+<section id="welcome" aria-label="Setting up" hidden></section>
+<div class="guide" id="guide" role="dialog" aria-modal="true" aria-label="Guide"><div class="ghole"></div><div class="box gcard"><div class="gstep small"></div><h3></h3><p></p><div class="gbtns"><button class="link gskip">Skip</button><button class="btn gback">Back</button><button class="btn pri gnext">Next</button></div></div></div>
+<div class="box toast" id="toast" role="status"></div>
+<script src="scenes.js"></script>
+<script src="cabin.js"></script>
+<script type="module" src="desktop.js"></script>
+</body>
+</html>

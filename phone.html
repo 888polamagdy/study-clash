@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com/firebasejs/; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; form-action 'self'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Study Clash">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Study Clash</title>
+<script src="core/device.js"></script>
+<link rel="stylesheet" href="core/look.css">
+<link rel="stylesheet" href="phone.css">
+<link rel="stylesheet" href="core/welcome.css">
+<link rel="stylesheet" href="core/reward.css">
+</head>
+<body>
+<div id="boot" class="center muted">Loading…</div>
+
+<section id="login" class="screen hidden">
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M32 6a26 26 0 0 1 24.7 18"/><circle cx="56.7" cy="24" r="4"/></svg>
+  <h1>Study Clash</h1>
+  <p class="muted">Focus together. Win together.</p>
+  <form id="loginForm" class="card">
+    <input id="lu" placeholder="Username" autocomplete="username" autocapitalize="off" required>
+    <div class="pw"><input id="lp" type="password" placeholder="Password" autocomplete="current-password" required><button type="button" class="show" data-show="lp">Show</button></div>
+    <button class="primary" type="submit" id="loginGo">Sign in</button>
+    <p id="loginErr" class="err" role="alert"></p>
+  </form>
+  <p class="under"><a href="join.html">Have an invite code? Join</a></p>
+  <p class="under muted small">Forgot your password? Ask Pola.</p>
+</section>
+
+<section id="newpass" class="screen hidden">
+  <h1>New password</h1>
+  <p class="muted" id="npLead"></p>
+  <form id="npForm" class="card">
+    <input id="npUser" autocomplete="username" class="vh" tabindex="-1" aria-hidden="true" readonly>
+    <div class="pw"><input id="npNow" type="password" placeholder="Current password" autocomplete="current-password" required><button type="button" class="show" data-show="npNow">Show</button></div>
+    <div class="pw"><input id="npNew" type="password" placeholder="New password" aria-describedby="npHint" autocomplete="new-password" minlength="10" required><button type="button" class="show" data-show="npNew">Show</button></div>
+    <p class="muted small" id="npHint">10 characters or more.</p>
+    <button class="primary" type="submit" id="npGo">Save password</button>
+    <p id="npErr" class="err" role="alert"></p>
+  </form>
+  <button class="link under" id="npCancel">Cancel</button>
+</section>
+
+<section id="welcome" class="hidden" aria-label="Setting up"></section>
+
+<section id="main" class="hidden">
+  <header class="top">
+    <div>
+      <div class="muted small" id="hello">Good morning</div>
+      <div class="title" id="meName"></div>
+    </div>
+    <div class="balance" title="Your points this week"><span id="balance">0</span><small>this week</small></div>
+  </header>
+
+  <main>
+    <!-- FOCUS -->
+    <div id="tab-focus" class="tab">
+      <div class="fmain">
+      <div class="seg mode" id="segMode"><button data-v="timer">Timer</button><button data-v="pomo">Pomodoro</button></div>
+      <div class="ringwrap">
+        <svg viewBox="0 0 260 260" class="ring" aria-hidden="true">
+          <g id="ticks"></g>
+          <circle cx="130" cy="130" r="104" class="track"/>
+          <circle cx="130" cy="130" r="104" class="prog" id="ringProg"/>
+          <circle cx="130" cy="26" r="7" class="head" id="ringHead"/>
+        </svg>
+        <div class="ringtext">
+          <div id="clock" class="clock">00:00</div>
+          <div id="clockNote" class="muted small"></div>
+          <div id="clockSub" class="sub2"></div>
+        </div>
+      </div>
+      <div class="ruler" id="rulerBox"><div class="rtrack" id="ruler" aria-label="Focus goal in minutes"></div><i class="pointer"></i></div>
+      <div class="tags" id="subjectTags"></div>
+      <button id="startBtn" class="primary big">Start focus</button>
+      <button id="resumeBtn" class="primary big hidden">Resume</button>
+      <button id="stopBtn" class="primary big hidden">Stop and save</button>
+      <button id="joinTgBtn" class="ghost hidden">Show my timer to everyone</button>
+      <button id="pauseBtn" class="ghost hidden">Take a break</button>
+      <button id="cancelBtn" class="ghost hidden">Cancel without saving</button>
+      <button id="skipBreak" class="ghost hidden">Skip break</button>
+      <div class="pomo hidden" id="pomoInfo"></div>
+      </div>
+
+      <div class="fside">
+      <div id="todayGoal" class="tgoal"></div>
+      <div class="stats" id="todayStats"></div>
+      <div id="roomBox" class="room">
+        <div class="roomhead"><h2>Study rooms</h2><span class="muted small" id="roomCount"></span></div>
+        <div class="rows" id="roomRows"></div>
+      </div>
+      </div>
+    </div>
+
+    <!-- KNOCKOUT: only while there is one -->
+    <div id="tab-knockout" class="tab hidden">
+      <h1>Knockout</h1>
+      <div class="seg" id="segKo"><button data-v="match" class="on">My match</button><button data-v="bracket">Bracket</button></div>
+      <div id="koBody"></div>
+    </div>
+
+    <!-- CHALLENGES -->
+    <div id="tab-challenges" class="tab hidden">
+      <div id="current" class="card hero"></div>
+
+      <div id="koRemind"></div>
+
+      <div id="invitesWrap" class="hidden">
+        <div class="sec">Invites</div>
+        <div id="invites" class="rows"></div>
+      </div>
+
+      <div class="sec">Team quest this week</div>
+      <div id="quest" class="rows pad"></div>
+
+      <div id="recentWrap" class="hidden">
+        <div class="sec">Recent</div>
+        <div id="recent" class="rows"></div>
+      </div>
+
+      <!-- setup forms; moved into the card above when picked -->
+      <div id="chHold" class="hidden">
+        <div id="bet"></div>
+        <div id="together"></div>
+        <div id="duelForm">
+          <select id="duelWho" aria-label="Opponent"></select>
+          <div class="label small">Stake: both sides put it up, the winner takes both. Study counts until 10 PM, the result comes at 1 AM.</div>
+          <div class="chips left" id="duelStake"></div>
+          <p class="muted small" id="duelHint"></p>
+          <button id="duelSend" class="primary">Send challenge</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RANKS -->
+    <div id="tab-ranks" class="tab hidden">
+      <div id="myCard" class="goldcard hidden"></div>
+      <div id="roundBanner" class="banner"></div>
+      <div class="seg" id="segPeriod"><button data-v="week" class="on">This week</button><button data-v="month">This month</button></div>
+      <div class="seg" id="segView"><button data-v="players" class="on">Players</button><button data-v="teams">Teams</button></div>
+      <div id="board" class="rows"></div>
+    </div>
+
+    <!-- ME -->
+    <div id="tab-me" class="tab hidden">
+      <div id="howPage" class="hidden">
+        <button id="howBack" class="back">‹ Me</button>
+        <h1>How it works</h1>
+        <div id="howList"></div>
+        <div class="sec">Rounds</div>
+        <p class="muted howp">Rounds run Sunday to Saturday. The team with the most points wins.</p>
+        <div id="history" class="rows"></div>
+      </div>
+      <div id="shopPage" class="hidden">
+        <button id="shopBack" class="back">‹ Me</button>
+        <h1>Shop</h1>
+        <div class="coins"><b id="coinBig">0</b><span>coins</span></div>
+        <p class="muted small">You get 1 coin for every 30 minutes you study. Coins are separate from points, so buying never lowers your rank.</p>
+        <div id="shopItems" class="list shoplist"></div>
+        <p class="muted small shopnote">Boosted points don't count toward the knockout and don't add to the comeback bonus.</p>
+      </div>
+      <div id="meMain">
+      <div class="profile">
+        <div class="av big" id="meAv"></div>
+        <div><div class="pname" id="meBig"></div><p class="muted small joined" id="joined"></p></div>
+      </div>
+      <div class="stats" id="meStats"></div>
+      <div id="streakRow"></div>
+
+      <div class="sec">Travel</div>
+      <div class="rows" id="trip"></div>
+
+      <div class="sec">Target this week</div>
+      <div class="card subj" id="subjWeek"></div>
+
+      <div class="sec">By subject</div>
+      <div id="mySessions" class="groups"></div>
+
+      <div class="sec">Settings</div>
+      <div class="list settings">
+        <div class="item"><div class="grow"><div class="sub">Display name</div><input id="nameInput" maxlength="24" class="inline"></div><button id="saveName">Save</button></div>
+        <button class="item rowbtn" id="editSubjects"><span class="grow">Subjects and weekly target</span><span class="chev">›</span></button>
+        <button class="item rowbtn" id="hideBtn" role="switch" aria-checked="false"><span class="grow">Hide my live timer and subjects<span class="sub">Friends still see your points and hours.</span></span><i class="sw" aria-hidden="true"></i></button>
+        <button class="item rowbtn" id="soundBtn" role="switch" aria-checked="true"><span class="grow">Sound effects<span class="sub">Quiet while you study.</span></span><i class="sw" aria-hidden="true"></i></button>
+        <button class="item rowbtn" id="passBtn"><span class="grow">Change password</span><span class="chev">›</span></button>
+        <button class="item rowbtn" id="shopBtn"><span class="grow">Shop</span><span class="sub" id="shopBtnSub"></span><span class="chev">›</span></button>
+        <button class="item rowbtn" id="wrapBtn"><span class="grow">Last week's wrapped</span><span class="chev">›</span></button>
+        <button class="item rowbtn" id="guideBtn"><span class="grow">Show the guide again</span><span class="chev">›</span></button>
+        <button class="item rowbtn" id="howBtn"><span class="grow">How it works</span><span class="chev">›</span></button>
+        <button class="item rowbtn danger" id="logout"><span class="grow">Sign out</span></button>
+      </div>
+      </div>
+    </div>
+
+    <!-- ADMIN -->
+    <div id="tab-admin" class="tab hidden">
+      <div class="card">
+        <div class="label">Invite code</div>
+        <p class="muted small">Friends type this once to join. Changing it doesn't affect anyone who has already joined.</p>
+        <div class="row"><input id="inviteCode" maxlength="40" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Invite code"><button id="newCode">New</button><button id="saveCode">Save</button></div>
+      </div>
+      <div class="card">
+        <div class="label">New teams</div>
+        <p class="muted small">Makes new random pairs. Team scores count from today. Everyone keeps their own points and hours.</p>
+        <button id="resetBtn" class="primary">Shuffle and reset teams</button>
+        <p class="muted small" id="seasonNote"></p>
+      </div>
+      <div class="card">
+        <div class="label">Weekly team quest: hours each teammate must study</div>
+        <div class="row"><input id="questHours" type="number" min="1" max="60" inputmode="numeric"><button id="saveQuest">Save</button></div>
+      </div>
+      <div class="card">
+        <div class="label">Knockout: points to get in</div>
+        <p class="muted small" id="koNote"></p>
+        <div class="kopick" id="koPick" role="group" aria-label="Points to get in"></div>
+      </div>
+      <div class="card">
+        <div class="row"><input id="newTeamName" placeholder="New team name" maxlength="24"><button id="addTeam">Add</button></div>
+      </div>
+      <h2>Teams</h2>
+      <div id="adminTeams" class="list"></div>
+      <h2>Players</h2>
+      <div id="adminUsers" class="list"></div>
+    </div>
+  </main>
+
+  <nav class="bottom glassbar" id="nav">
+    <span class="navpill" id="navPill" aria-hidden="true"></span>
+    <button data-tab="focus" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg>Focus</button>
+    <button data-tab="challenges"><svg viewBox="0 0 24 24"><path d="M4 21V4h12l-2 4 2 4H4"/></svg>Challenges</button>
+    <button data-tab="knockout" id="koTabBtn" class="hidden"><svg viewBox="0 0 24 24"><path d="M3 4h5v6H3M3 14h5v6H3M8 7h5v10H8M13 12h8"/></svg>Knockout</button>
+    <button data-tab="ranks"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 21h8M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/></svg>Ranks</button>
+    <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Me</button>
+    <button data-tab="admin" id="adminTabBtn" class="hidden"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Admin</button>
+  </nav>
+</section>
+
+<div id="sheet" class="sheet hidden"><div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="sheetText"><i class="grab" aria-hidden="true"></i><p id="sheetText"></p><input id="sheetInput" class="hidden" maxlength="24"><div class="row"><button id="sheetNo">Cancel</button><button id="sheetYes" class="primary">OK</button></div></div></div>
+<div id="guide" class="guide hidden" role="dialog" aria-label="Guide"><div class="ghole"></div><div class="gcard"><div class="gstep"></div><b></b><p></p><div class="gbtns"><button class="gskip link">Skip</button><button class="gback link">Back</button><button class="gnext primary">Next</button></div></div></div>
+<div id="wrap" class="wstory hidden" role="dialog" aria-modal="true" aria-label="Last week's wrapped"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script type="module" src="phone.js"></script>
+</body>
+</html>

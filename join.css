@@ -1,0 +1,15 @@
+/* Join page: look.css and phone.css do the look. The ring here is the one the welcome goes on with (core/welcome.css). */
+.join{max-width:392px;padding:max(4vh,env(safe-area-inset-top)) 24px 32px;text-align:center}
+.join .mark{display:block;margin:0 auto 16px;stroke-width:3}.join h1{margin:0}.join .card{background:none;border:0;padding:0;margin:24px 0 0;text-align:left}
+.join label{display:block;font-size:var(--s1);font-weight:600;margin:16px 0 4px}.join form>label:first-child{margin-top:0}
+.join input{height:56px;margin:0}.join .hint{text-align:left;margin:4px 0 0}
+.join button.primary{margin-top:24px;height:56px;border-radius:28px}.join #err:empty{display:none}
+.join :is(.mark,h1,.muted,label,.pw,.hint,input,.primary,.under){animation:jIn .6s var(--ease) both}.join .mark path{stroke-dasharray:1;animation:jArc 1.2s .1s var(--ease) both}.join .mark circle:last-child{transform-origin:32px 32px;animation:jDot 1.2s .1s var(--ease) both}
+@keyframes jIn{from{opacity:0;transform:translateY(12px)}}@keyframes jArc{from{stroke-dashoffset:1}}@keyframes jDot{from{transform:rotate(-72deg)}}
+@media (min-width:981px){
+  body:has(.join){background:linear-gradient(90deg,rgba(0,0,0,.66),rgba(0,0,0,.86) 60%),url(scene/desk-off.webp) 50%/cover fixed}
+  .join{max-width:none;min-height:100dvh;display:grid;grid-template:minmax(0,1fr) repeat(5,auto) minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr);column-gap:96px;padding:24px 48px;text-align:left}
+  .join>*{grid-column:2;width:100%;max-width:416px}.join>.under{text-align:left}
+  .join .mark{grid-area:1/1/8/2;place-self:center end;width:min(32vw,56dvh,480px);height:min(32vw,56dvh,480px);max-width:none;margin:0;stroke-width:1.2}.join .mark circle:last-child{r:1.8px}.join h1+p{grid-row:3}.join form{grid-row:4}.join form+.under{grid-row:5}.join .under:last-child{grid-row:6}.join h1{grid-row:2;font-size:var(--s5);line-height:1.05}
+}
+@media (prefers-reduced-motion:reduce){.join *{animation:none!important}}
