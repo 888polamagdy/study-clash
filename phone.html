@@ -135,6 +135,9 @@
         <div id="together"></div>
         <div id="duelForm">
           <select id="duelWho" aria-label="Opponent"></select>
+          <label class="row dlen" for="duelH"><span class="label small">How long</span><b class="num" id="duelHv"></b></label>
+          <input type="range" id="duelH" min="1" max="24" step="1">
+          <p class="muted small" id="duelEnd"></p>
           <div class="label small">Stake: both sides put it up, the winner takes both. It starts when they accept.</div>
           <div class="chips left" id="duelStake"></div>
           <p class="muted small" id="duelHint"></p>

@@ -1,5 +1,5 @@
 // The laptop and iPad page: screens only. Points come from core/rules.js, the database from core/data.js.
-import { createCuts, createSettings, duelTimesText } from "./core/admin.js";
+import { createCuts, createSettings } from "./core/admin.js";
 import * as D from "./core/data.js";
 import * as R from "./core/rules.js";
 import { COLORS, CROWN, icon, lamp } from "./core/look.js";
@@ -95,7 +95,7 @@ const S = {
   brk: JSON.parse(store("sc_brk") || "null"),
   dim: store("sc_dim") !== "0", rain: store("sc_video") !== "0", window: store("sc_window") !== "0", env: store("sc_env") !== "0", clock: ["low", "off"].includes(store("sc_clock")) ? store("sc_clock") : "mid",
   sound: ["Rain", "Lo-fi", "Off"].includes(store("sc_snd")) ? store("sc_snd") : "Rain",
-  stake: 10, betH: 2, tgMin: 45, stopping: false
+  stake: 10, duelH: Math.min(24, Math.max(1, Math.round(Number(localStorage.getItem("sc_duel_h"))) || 8)), betH: 2, tgMin: 45, stopping: false
 };
 
 /* ---------- people and points ---------- */
@@ -495,7 +495,7 @@ async function stop(quiet, max) {
     const minutes = await D.stop(max);
     if (minutes === null) return;
     if (!minutes) { toast("Under a minute, so it wasn't saved."); return; }
-    if (quiet && mode === "pomo") toast(`Saved ${minutes} min, +${fmtPts(ptsFor({ minutes, mode }))} pts`);
+    if (quiet && mode === "pomo") toast(`Saved ${minutes} min, +${fmtPts(ptsFor({ startMs, minutes, mode }))} pts`);
     else openDone({ minutes, mode, subject, startMs, pausedMs, before });
     return true;
   } catch (e) { S.retryAt = Date.now() + 15000; toast(e.message); }
@@ -516,7 +516,7 @@ const autoStop = () => Date.now() < (S.retryAt || 0) ? Promise.resolve(false) : 
 
 function openDone({ minutes, mode, subject, startMs, pausedMs, before }) {
   S.calc = null;
-  const id = `${S.uid}_${startMs}`, base = ptsFor({ minutes, mode }), drop = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id];
+  const id = `${S.uid}_${startMs}`, base = ptsFor({ startMs, minutes, mode }), drop = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id];
   const news = [];
   if (before.longest && minutes > before.longest) news.push(["Longest session", `${minutes} min`, `old best ${before.longest} min`]);
   if (before.day && before.today + minutes > before.day && before.today <= before.day) news.push(["Biggest day", `${hrs(before.today + minutes)} h`, `old best ${hrs(before.day)} h`]);
@@ -527,7 +527,7 @@ function openDone({ minutes, mode, subject, startMs, pausedMs, before }) {
     <div class="dn-pts"><span class="num" id="dnPts"></span><small>points</small></div>
     <div class="dn-list">
       <div class="dn-row" style="${next()}"><span>Session points</span><b class="num">+${base.toFixed(1)}</b></div>
-      ${boost ? html`<div class="dn-row" style="${next()}"><span>${boost.kind === "booster" ? "Booster 1.25×" : "Comeback 1.5×"}</span><b class="num">+${extra.toFixed(1)}</b></div>` : ""}
+      ${boost ? html`<div class="dn-row" style="${next()}"><span>${boost.kind === "booster" ? "Booster 1.25×" : `Comeback ${R.comebackX(startMs)}×`}</span><b class="num">+${extra.toFixed(1)}</b></div>` : ""}
       ${drop ? html`<div class="dn-row drop" style="${next()}"><span>Surprise bonus</span><b class="num" id="dnDrop"></b></div>` : ""}
       <div class="dn-row" style="${next()}"><span>New building in your city</span><b>#${before.n + 1}</b></div>
       ${news.map(([k, v, o]) => html`<div class="dn-row best" style="${next()}"><span><em>New best</em> ${k}</span><b class="num">${v}<small>${o}</small></b></div>`)}
@@ -633,7 +633,7 @@ function tick() {
     frac = elsewhere ? 0 : clamp(ms / goal);
     if (paused) { big = fmtClock(now() - a.pausedAtMs); sub = `Break, not counted. Studied ${fmtClock(ms)}`; }
     else if (elsewhere) { big = fmtClock(ms); sub = "Pomodoro from another device"; }
-    else { big = ms < goal ? fmtClock(goal - secs) : "+" + fmtClock(secs - goal); sub = `${ms >= goal ? "Goal reached. " : ""}${fmtClock(ms)} studied, +${ptsFor({ minutes: ms / 60000, mode: a.mode }).toFixed(1)} pts`; }
+    else { big = ms < goal ? fmtClock(goal - secs) : "+" + fmtClock(secs - goal); sub = `${ms >= goal ? "Goal reached. " : ""}${fmtClock(ms)} studied, +${ptsFor({ startMs: a.startMs, minutes: ms / 60000, mode: a.mode }).toFixed(1)} pts`; }
     if (running && !elsewhere && a.mode !== "pomo" && frac >= 1 && prevFrac > 0 && prevFrac < 1) { chime(); toast("Goal reached. Keep going or stop."); if (!still.matches) $("ringbox").animate([{ transform: "none" }, { transform: "scale(1.04)", offset: .3 }, { transform: "none" }], { duration: 900, easing: "ease-out" }); }
     if (running && !elsewhere) watchGoal(Math.ceil((goal - ms) / 1000), $("clock"));
     if (running) watchDuel();
@@ -656,7 +656,7 @@ function tick() {
   $("joinTg").hidden = !(a?.hidden && !a.pending && liveTogether());
   $("skipBtn").hidden = !!a || !S.brk;
   $("cancelBtn").hidden = !a;
-  const note = S.ready ? (R.comebackNow(S, calc(), S.uid) ? "Comeback 1.5×: your team is last." : R.shop(calc(), S.uid).booster ? `Booster 1.25× on ${a ? "this" : "your next"} session.` : S.mode === "pomo" ? `A break of ${breakMin()} min after each focus, ${breakMin() * 3} after ${POMO_SET}.` : "") : "";
+  const note = S.ready ? (R.comebackNow(S, calc(), S.uid) ? `Comeback ${R.comebackX(now())}×: your team is last.` : R.shop(calc(), S.uid).booster ? `Booster 1.25× on ${a ? "this" : "your next"} session.` : S.mode === "pomo" ? `A break of ${breakMin()} min after each focus, ${breakMin() * 3} after ${POMO_SET}.` : "") : "";
   $("pomoInfo").textContent = note; $("pomoInfo").hidden = !note;
   $("sndName").textContent = S.sound; $("sndBtn").classList.toggle("off", S.sound === "Off");
 
@@ -792,24 +792,31 @@ function openPerson(uid) {
 /* ---------- duels ---------- */
 // A duel invite can be answered for a day, a team invite until midnight.
 const openInvite = x => "team" in x ? x.status === "pending" && dayKey(x.createdAtMs) === dayKey(now()) : R.duelInvited(S, x, now());
+// "today at 9:15 PM": when a duel ends if it is accepted now.
+const duelEnds = id => { const t = now(), to = R.duelEnd(S, id, t), k = dayKey(to); return `${k === dayKey(t) ? "today" : k === dayKey(addDays(t, 1)) ? "tomorrow" : when(to, { weekday: "long" })} at ${when(to, { hour: "numeric", minute: "2-digit" })}`; };
 function openDuel(them) {
   openModal(`Duel ${nameOf(them)}`, box => {
-    box.innerHTML = safe(html`<div class="person">${av(S.uid, 40)}<span class="dim">vs</span>${av(them, 40)}<div><h2>Duel ${nameOf(them)}</h2><div class="muted small">Starts when they accept, for ${R.duelLength(S, now())}. Most study wins.</div></div></div>
+    box.innerHTML = safe(html`<div class="person">${av(S.uid, 40)}<span class="dim">vs</span>${av(them, 40)}<div><h2>Duel ${nameOf(them)}</h2><div class="muted small">Starts when they accept. Most study wins.</div></div></div>
+      <label class="setrow" for="dhr"><span class="muted">How long</span><b class="num" id="dhv"></b></label>
+      <input type="range" id="dhr" min="${R.DUEL_HOURS[0]}" max="${R.DUEL_HOURS[1]}" step="1" value="${S.duelH}">
+      <p class="muted small" id="dhEnd"></p>
       <label class="setrow" for="stk"><span class="muted">Stake from each of you</span><b class="num" id="stv"></b></label>
       <input type="range" id="stk" min="${DUEL_STAKES[0]}" max="${DUEL_STAKES[DUEL_STAKES.length - 1]}" step="5" value="${S.stake}">
       <p class="muted small" id="duelNote"></p><p class="why" id="duelWhy" role="status"></p>
       <div class="btns"><button class="btn" data-act="close">Cancel</button><button class="btn pri" id="duelGo">Send challenge</button></div>`);
     const update = () => {
       const [ok, why] = R.canDuel(S, S.uid, them, S.stake, now());
+      $("dhv").textContent = R.hoursText(S.duelH); $("dhEnd").textContent = `If they accept now, it ends ${duelEnds(R.duelId(S.duelH, ""))}.`; $("dhr").setAttribute("aria-valuetext", R.hoursText(S.duelH));
       $("stv").textContent = `${S.stake} pts`;
       $("duelNote").textContent = `You each put up ${S.stake}. The winner takes both. You have ${available()} points free.`;
       $("duelWhy").textContent = why; $("duelGo").disabled = !ok;
     };
+    $("dhr").oninput = () => { S.duelH = Number($("dhr").value); store("sc_duel_h", S.duelH); update(); };
     $("stk").oninput = () => { S.stake = Number($("stk").value); update(); };
     $("duelGo").onclick = async () => {
       if (!R.canDuel(S, S.uid, them, S.stake, now())[0]) return update();
       $("duelGo").disabled = true;
-      if (await act(D.sendDuel(them, S.stake))) { closeModal(); toast(`Challenge sent to ${nameOf(them)}`); }
+      if (await act(D.sendDuel(them, S.stake, S.duelH))) { closeModal(); toast(`Challenge sent to ${nameOf(them)}`); }
     };
     update();
   }, false);
@@ -829,16 +836,16 @@ function duelCard() {
       <p class="muted small">${d.stake} points each, the winner takes both. ${r.wait ? "" : `You need at least ${rule(r.from).duelMin} minutes to win. `}${r.wait ? "Study time is over. The final result comes at " + clockTime(r.final) + ", so timers still running can be saved." : `Ends ${when(r.to, { weekday: "long", hour: "numeric", minute: "2-digit" })}, ${fmtLeft(r.to - t)}. Save your last session within an hour after that.`}</p>${!r.wait && S.active[me]?.startMs < r.from ? html`<p class="why">Your timer started before this duel, so it doesn't count. Stop it and start a new one.</p>` : ""}`;
   } else if (sent) {
     const [id, d] = sent; tag = "Waiting";
-    body = html`<p class="lead">Waiting for ${nameOf(d.to)} to accept. ${d.stake} points each.</p><button class="btn" data-act="withdrawDuel" data-id="${id}" data-f="withdraw">Withdraw</button>`;
+    body = html`<p class="lead">Waiting for ${nameOf(d.to)} to accept. ${d.stake} points each, for ${R.hoursText(R.duelHours(S, id, t))} from when they do.</p><button class="btn" data-act="withdrawDuel" data-id="${id}" data-f="withdraw">Withdraw</button>`;
   } else {
     const team = teamOf(me)?.[1].members || [];
     const others = everyone().filter(u => u !== me && !team.includes(u) && !R.inKnockout(S, u, t));
     const closed = R.inKnockout(S, me, t) ? "You're still in the knockout. You can duel again when you're out or it ends." : R.duelsClosed(S, t);
-    body = closed ? html`<p class="lead">${closed}</p>` : others.length ? html`<p class="lead">Challenge someone</p><div class="chips left people${others.length > 16 ? " many" : ""}">${others.map(u => html`<button class="chip person-chip" data-act="duel" data-id="${u}" data-f="duel:${u}">${av(u, 24)}${nameOf(u)}</button>`)}</div><p class="muted small">${duelTimesText(S, t)} One at a time. Not teammates, and not the same person twice in a row.</p>` : html`<p class="lead">Nobody to duel yet.</p>`;
+    body = closed ? html`<p class="lead">${closed}</p>` : others.length ? html`<p class="lead">Challenge someone</p><div class="chips left people${others.length > 16 ? " many" : ""}">${others.map(u => html`<button class="chip person-chip" data-act="duel" data-id="${u}" data-f="duel:${u}">${av(u, 24)}${nameOf(u)}</button>`)}</div><p class="muted small">You choose how long it lasts, up to 24 hours. One at a time. Not teammates, and not the same person twice in a row.</p>` : html`<p class="lead">Nobody to duel yet.</p>`;
   }
   return html`<h3>Duel<span class="tag ${tagCls}">${tag}</span></h3>${invites.map(([id, d]) => {
     const [ok, why] = R.canDuel(S, me, d.from, d.stake, t, id);
-    return html`<div class="invite">${av(d.from, 32)}<span class="grow"><b>${nameOf(d.from)} challenged you</b><small>${d.stake} points each, for ${R.duelLength(S, t)}</small>${ok ? "" : html`<small class="why">${why}</small>`}</span><button class="btn" data-act="declineDuel" data-id="${id}" data-f="no:${id}">Decline</button><button class="btn pri" data-act="acceptDuel" data-id="${id}" data-f="yes:${id}" ${ok ? "" : raw("disabled")}>Accept</button></div>`;
+    return html`<div class="invite">${av(d.from, 32)}<span class="grow"><b>${nameOf(d.from)} challenged you</b><small>${d.stake} points each, for ${R.hoursText(R.duelHours(S, id, t))}. Accept now and it ends ${duelEnds(id)}.</small>${ok ? "" : html`<small class="why">${why}</small>`}</span><button class="btn" data-act="declineDuel" data-id="${id}" data-f="no:${id}">Decline</button><button class="btn pri" data-act="acceptDuel" data-id="${id}" data-f="yes:${id}" ${ok ? "" : raw("disabled")}>Accept</button></div>`;
   })}${body}`;
 }
 
@@ -862,8 +869,9 @@ function betCard() {
     const b = today;
     return html`<h3>Bet on yourself<span class="tag ${b.won ? "t-go" : "t-gd"}">${b.won ? `Won, +${b.win}` : `${b.stake} pts staked`}</span></h3><div class="num huge">${hm(b.m)} <span class="muted">of ${hm(b.hours * 60)}</span></div><div class="bar"><i style="width:${clamp(b.m / (b.hours * 60)) * 100}%"></i></div><p class="muted small">${b.won ? "You hit your goal today." : b.wait ? "Study time is over. The result comes at 1 AM, so a timer still running can be saved." : `Study it before midnight to win ${b.win} points. Miss it and you lose the ${b.stake}. A session counts once you stop it, by 1 AM at the latest.`}</p>`;
   }
-  const stake = S.betH * PTS_PER_HOUR, [ok, why] = R.canBet(S, S.uid, S.betH, now());
-  return html`<h3>Bet on yourself<span class="tag">Once a day</span></h3><p class="muted small">How many more hours will you study today? You put up 10 points for each hour.</p>
+  S.betH = Math.min(S.betH, R.betMax(now()));
+  const stake = R.betPay(S, S.betH, now()), [ok, why] = R.canBet(S, S.uid, S.betH, now());
+  return html`<h3>Bet on yourself<span class="tag">Once a day</span></h3><p class="muted small">How many more hours will you study today? You put up ${R.betPay(S, 1, now())} points for each hour, and win as many on top.</p>
     ${stepper("betH", hoursTxt(S.betH), "hours more today")}<p class="muted small">You have ${available()} points free.</p><button class="btn pri" data-act="bet" data-f="bet" ${ok ? "" : raw("disabled")}>Put up ${stake}, win ${stake}</button>${ok ? "" : html`<p class="why">${why}</p>`}`;
 }
 
@@ -891,14 +899,14 @@ function togetherCard() {
   }
   if (pending) {
     const [id, x] = pending, mineSent = x.from === S.uid, [ok, why] = mineSent ? [true, ""] : togetherOk({ ...x, id });
-    return html`${title(html`<span class="tag">Waiting</span>`)}<p class="lead">${x.minutes} min together, ${x.stake} points each</p>${mineSent
+    return html`${title(html`<span class="tag">Waiting</span>`)}<p class="lead">${x.minutes} min together, ${R.togetherPay(S, x.minutes, now())} points each</p>${mineSent
       ? html`<p class="muted small">Waiting for a teammate to accept. Your timer starts when you press Start.</p><button class="btn" data-act="withdrawTogether" data-id="${id}" data-f="withdrawT">Cancel invite</button>`
-      : html`<p class="muted small">${nameOf(x.from)} wants to study together now. Accepting starts your timer. Everyone starts within 10 min and studies ${x.minutes} min, or everyone loses ${x.stake}.</p>${hidden}<div class="btns"><button class="btn" data-act="declineTogether" data-id="${id}" data-f="noT">Decline</button><button class="btn pri" data-act="acceptTogether" data-id="${id}" data-f="yesT" ${ok ? "" : raw("disabled")}>Accept and start</button></div>${ok ? "" : html`<p class="why">${why}</p>`}`}`;
+      : html`<p class="muted small">${nameOf(x.from)} wants to study together now. Accepting starts your timer. Everyone starts within 10 min and studies ${x.minutes} min, or everyone loses ${R.togetherPay(S, x.minutes, now())}.</p>${hidden}<div class="btns"><button class="btn" data-act="declineTogether" data-id="${id}" data-f="noT">Decline</button><button class="btn pri" data-act="acceptTogether" data-id="${id}" data-f="yesT" ${ok ? "" : raw("disabled")}>Accept and start</button></div>${ok ? "" : html`<p class="why">${why}</p>`}`}`;
   }
-  const stake = togetherStake(S.tgMin), [ok, why] = togetherOk({ minutes: S.tgMin, stake });
+  const stake = R.togetherPay(S, S.tgMin, now()), [ok, why] = togetherOk({ minutes: S.tgMin, stake: togetherStake(S.tgMin) });
   return html`${title()}<p class="muted small">Your team starts now and studies the full length. If one person stops early, you all lose the points.</p>
     ${stepper("tgMin", S.tgMin, "minutes together")}<div class="stakes"><span><b class="num ok">+${stake}</b><small>each if you all finish</small></span><span><b class="num why">−${stake}</b><small>each if one stops</small></span></div>
-    <p class="muted small">The points follow the time: 10 an hour, on top of your normal points. ${R.times(rule().togetherMax)} a day at most.</p>
+    <p class="muted small">The points follow the time: ${R.togetherPay(S, 60, now())} an hour, on top of your normal points. ${R.times(rule().togetherMax)} a day at most.</p>
     <button class="btn pri" data-act="inviteTeam" data-f="inviteTeam" ${ok ? "" : raw("disabled")}>Invite my team</button>${ok ? "" : html`<p class="why">${why}</p>`}${hidden}${lastLine}`;
 }
 async function joinTogether(id) {
@@ -930,7 +938,7 @@ const roundName = (i, n) => i === n - 1 ? "Final" : i === n - 2 ? "Semi-final" :
 // In Challenges: only what you need for the next one.
 function koReminder() {
   const t = now(), next = atHour(addDays(R.koStart(t), 7), KO_HOUR), need = R.koEntry(S, t), q = R.koPoints(S, S.uid, addDays(next, -7), next, t), inn = R.koCounts(S, t).counts.find(x => x[0] === need)?.[1] ?? 0, inIt = q >= need;
-  return html`<div class="setrow"><b>${inIt ? "You qualified for the next knockout" : `${Math.ceil(need - q)} points to get into the next knockout`}</b><span class="num">${Math.round(q)} of ${need}</span></div><div class="bar"><i style="width:${Math.min(100, q / need * 100)}%"></i></div><p class="muted small">It starts on Sunday at ${clockTime(next)}. ${inIt ? "The 16 people with the most points play, so keep studying." : "Only points from studying count, without the booster."} ${inn} ${inn === 1 ? "person is" : "people are"} in so far.${S.isAdmin && inn < 4 ? html` <button class="link" data-act="go" data-id="admin" data-f="kolow">Lower the points to get in</button>` : ""}${R.koOpen(calc()) ? html` <button class="link" data-go="knockout" data-f="kosee">See this week's knockout</button>` : ""}</p>`;
+  return html`<div class="setrow"><b>${inIt ? "You qualified for the next knockout" : `${Math.ceil(need - q)} points to get into the next knockout`}</b><span class="num">${Math.round(q)} of ${need}</span></div><div class="bar"><i style="width:${Math.min(100, q / need * 100)}%"></i></div><p class="muted small">It starts on Sunday at ${clockTime(next)}. The winner gets +${rule(next).koPrize}, and every round before the final gives +${rule(next).koRound}. ${inIt ? "The 16 people with the most points play, so keep studying." : "Only points from studying count, without the booster."} ${inn} ${inn === 1 ? "person is" : "people are"} in so far.${S.isAdmin && inn < 4 ? html` <button class="link" data-act="go" data-id="admin" data-f="kolow">Lower the points to get in</button>` : ""}${R.koOpen(calc()) ? html` <button class="link" data-go="knockout" data-f="kosee">See this week's knockout</button>` : ""}</p>`;
 }
 function renderKnockout() {
   const t = now(), start = R.koStart(t), k = R.knockout(S, start, t), running = k.rounds.length > 0 && t < k.end, waits = k.rounds.length > 0 && t >= k.end && t < k.final, need = R.koEntry(S, t);
@@ -944,14 +952,14 @@ function renderKnockout() {
       <p class="muted small">${a === b ? "Level." : a > b ? `You lead by ${gap}.` : `${nameOf(op)} leads by ${gap}.`} The round ends on ${when(mine.to, { weekday: "long" })} at ${clockTime(mine.to)}. No duels until you're out or it ends.</p></div>`;
   } else if (running) top = say(`Knockout live: ${roundName(r, k.rounds.length)}.`, !(S.uid in k.seed) ? "You didn't qualify this week. You can follow the bracket below." : lost ? "You're out this week. Your points still count everywhere else." : "You go straight through this round, because you came in with some of the most points.");
   else if (waits) top = say(`${k.leader === S.uid ? "You're" : `${nameOf(k.leader)} is`} in front.`, "The last round is over. The final result comes at 1 AM.");
-  else if (k.champ) top = say(`${k.champ === S.uid ? "You" : nameOf(k.champ)} won this week's knockout.`, `+${rule().koPrize} points. The next one starts on Sunday at 6 PM.`);
+  else if (k.champ) top = say(`${k.champ === S.uid ? "You" : nameOf(k.champ)} won this week's knockout.`, `+${rule(k.start).koPrize} points. The next one starts on Sunday at 6 PM.`);
   // On its day the Master final comes first.
   const M = R.masterNow(calc()), final = M?.a && t >= M.from && t < M.final;
   paint($("koLive"), html`${final ? html`<div class="komatch">${masterCard(u => u === S.uid ? "You" : nameOf(u), t)}</div>` : ""}${top}`);
   const who = u => u === null ? "Straight through" : u === undefined ? "To be decided" : u === S.uid ? "You" : nameOf(u);
   paint($("koTitle"), html`Bracket${k.rounds.length ? html` <span class="muted small">${when(k.start, { weekday: "long", month: "short", day: "numeric" })}, rounds of 24 hours</span>` : ""}`);
   paint($("bracket"), !k.rounds.length ? html`<p class="muted">There was no knockout this week. Everyone with ${need} points in the week before Sunday 6 PM gets a place, up to 16 people.</p>` : html`<div class="br" style="--r:${k.rounds.length}">${k.rounds.map((ms, i) => html`<div class="bcol"><div class="dim small">${roundName(i, k.rounds.length)}</div>${ms.map(m => html`<div class="m${m.a === S.uid || m.b === S.uid ? " me" : ""}">${[[m.a, m.pa], [m.b, m.pb]].map(([u, p]) => html`<div class="${m.win === undefined ? "" : m.win === u ? "w" : "l"}"><span>${who(u)}</span><span class="num">${u && !m.bye && t >= m.from ? Math.round(p) : ""}</span></div>`)}</div>`)}</div>`)}
-    <div class="bcol champ"><div class="dim small">Champion</div><div class="champname">${k.champ ? who(k.champ) : waits ? `${who(k.leader)}, final at 1 AM` : "To be decided"}</div><div class="muted small">+${rule().koPrize} points</div></div></div>`);
+    <div class="bcol champ"><div class="dim small">Champion</div><div class="champname">${k.champ ? who(k.champ) : waits ? `${who(k.leader)}, final at 1 AM` : "To be decided"}</div><div class="muted small">+${rule(k.start).koPrize} points</div></div></div>${rule(k.start).koRound && k.rounds.length > 1 ? html`<p class="muted small">Every round you win before the final gives +${rule(k.start).koRound} points.</p>` : ""}`);
   paint($("koMaster"), final ? "" : masterCard(who, t));
 }
 // The month's two best knockout players meet once.
@@ -959,7 +967,7 @@ function masterCard(who, t) {
   const c = calc(), m = R.masterNow(c), last = R.lastMaster(c); if (!m) return "";
   const month = when(Date.parse(m.key + "-15T12:00:00Z"), { month: "long" }), w = n => `${n} ${n === 1 ? "win" : "wins"}`, live = m.a && t < m.to, [x, y] = m.a ? [m.a, m.b] : m.board.map(b => b.uid), of = u => m.board.find(b => b.uid === u);
   const side = (u, p) => html`<div class="mside">${u ? av(u, 40) : html`<i class="mnone"></i>`}<b>${u ? who(u) : "Open place"}</b><span class="muted small">${u ? w(of(u).wins) : "no wins yet"}</span>${m.a ? html`<span class="num mpts">${Math.round(p)}</span>` : ""}</div>`;
-  return html`<div class="master"><div class="mtext"><h3>${m.champ ? `${month}'s Master champion` : `${month}'s Master final`}</h3><p class="muted small">${m.champ ? `${who(m.champ)} won, +${rule().masterPrize} points.` : live ? `Live now. Most study points by ${when(m.to, { weekday: "long" })} 6 PM wins, +${rule().masterPrize}.` : m.a ? "Time is up. The final result comes at 1 AM." : `${when(m.from, { weekday: "long", day: "numeric", month: "long" })}, 6 PM. The two people with the most knockout wins this month, one day, +${rule().masterPrize} points.`}</p>${last && last !== m ? html`<p class="muted small">Champion now: <b>${who(last.champ)}</b></p>` : ""}</div>${side(x, m.pa)}<span class="dim">vs</span>${side(y, m.pb)}</div>`;
+  return html`<div class="master"><div class="mtext"><h3>${m.champ ? `${month}'s Master champion` : `${month}'s Master final`}</h3><p class="muted small">${m.champ ? `${who(m.champ)} won, +${rule(m.from).masterPrize} points.` : live ? `Live now. Most study points by ${when(m.to, { weekday: "long" })} 6 PM wins, +${rule(m.from).masterPrize}.` : m.a ? "Time is up. The final result comes at 1 AM." : `${when(m.from, { weekday: "long", day: "numeric", month: "long" })}, 6 PM. The two people with the most knockout wins this month, one day, +${rule(m.from).masterPrize} points.`}</p>${last && last !== m ? html`<p class="muted small">Champion now: <b>${who(last.champ)}</b></p>` : ""}</div>${side(x, m.pa)}<span class="dim">vs</span>${side(y, m.pb)}</div>`;
 }
 function renderChallenges() {
   paint($("koBanner"), koReminder());
@@ -1257,7 +1265,7 @@ const TOLD = new Set();
 function celebrate() {
   const c = calc(); achieve({ uid: S.uid, list: c.ach ||= R.achievements(S, c, S.uid), store, add: (why, a, shown) => News.add(why, () => ({ ...a, city: cityAt(), me: face(nameOf(S.uid), colorOf(S.uid)) }), shown) });
   const news = c.news ||= R.koNews(S, S.uid, now(), c.masters).map(n => ({ ...n, pts: 0, key: n.id }));
-  const wins = (c.per[S.uid]?.bonus || []).filter(b => b.pts > 0 || (b.why === "loss" && S.duels[b.id] && calc().duelResults[b.id]?.final > now() - 3 * DAY && calc().duelResults[b.id].from >= R.FAIR_FROM)).map(b => ({ ...b, key: [b.why, b.id, b.pts].join(":") })).concat(news);
+  const wins = (c.per[S.uid]?.bonus || []).filter(b => (b.pts > 0 && b.why !== "kowin") || (b.why === "loss" && S.duels[b.id] && calc().duelResults[b.id]?.final > now() - 3 * DAY && calc().duelResults[b.id].from >= R.FAIR_FROM)).map(b => ({ ...b, key: [b.why, b.id, b.pts].join(":") })).concat(news);
   const seen = () => { try { return JSON.parse(store("sc_seen") || "null"); } catch { return null; } }, old = seen();
   if (!Array.isArray(old)) { store("sc_seen", JSON.stringify(wins.map(w => w.key))); return; } // first visit: no party for old wins
   const team = ids => ids.map(u => face(nameOf(u), colorOf(u)));
@@ -1274,7 +1282,7 @@ function celebrate() {
       master: () => { const m = calc().masters[w.id.slice(6)]; return { ...final(m), month: when(Date.parse(m.key + "-15T12:00:00Z"), { month: "long" }) }; },
       masterlost: () => { const m = w.m; return { ...final(m), month: when(Date.parse(m.key + "-15T12:00:00Z"), { month: "long" }) }; },
       koin: () => ({ ...R.koEntryBoard(w.people, S.uid, nameOf), at: 0, mine_, me: team([S.uid])[0], day: "Sunday" }),
-      koround: () => ({ ...match(w.k, w.at), next: roundName(w.at + 1, w.k.rounds.length).toLowerCase() }),
+      koround: () => ({ ...match(w.k, w.at), pts: rule(w.k.start).koRound, next: roundName(w.at + 1, w.k.rounds.length).toLowerCase() }),
       koout: () => match(w.k, w.at),
       kofinal: () => match(w.k, w.at),
       duel: () => { const d = S.duels[w.id] || {}, u = d.from === S.uid ? d.to : d.from; return { pts, mine_, stake: d.stake || pts, name: nameOf(u), face: face(nameOf(u), colorOf(u)), me: team([S.uid])[0] }; },
@@ -1327,15 +1335,15 @@ const ACT = {
   declineDuel: id => act(D.answerDuel(id, false)),
   withdrawDuel: id => act(D.withdrawDuel(id)),
   step: v => {
-    const [k, dir] = v.split(":"), [min, max, by] = k === "betH" ? [.5, 12, .5] : [15, 180, 15];
+    const [k, dir] = v.split(":"), [min, max, by] = k === "betH" ? [.5, R.betMax(now()), .5] : [15, 180, 15];
     const was = S[k]; S[k] = clamp(S[k] + by * Number(dir), min, max); if (S[k] === was) return; play.notch(); render();
     const card = document.querySelector(`[data-f="${k}+"]`)?.closest(".card"); card?.querySelectorAll(".stepper b,.stakes b,.btn.pri").forEach(freshText);
   },
   bet: async () => {
-    const h = S.betH, stake = h * PTS_PER_HOUR, [ok, why] = R.canBet(S, S.uid, h, now());
+    const h = S.betH, stake = R.betPay(S, h, now()), [ok, why] = R.canBet(S, S.uid, h, now());
     if (!ok) return toast(why);
     if (!(await ask(`Bet ${stake} points that you'll study ${h} h more today? Hit it and win ${stake}. Miss it and lose ${stake}.`))) return;
-    if (await act(D.placeBet(h, stake))) toast("Bet placed. Go get it.");
+    if (await act(D.placeBet(h, h * PTS_PER_HOUR))) toast("Bet placed. Go get it.");
   },
   inviteTeam: async () => {
     const stake = togetherStake(S.tgMin), [ok, why] = togetherOk({ minutes: S.tgMin, stake });

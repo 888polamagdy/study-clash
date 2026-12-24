@@ -7,7 +7,7 @@ import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, con
 import { getFirestore, connectFirestoreEmulator, doc, collection, query, where, onSnapshot, getDoc, getDocsFromServer,
   setDoc, addDoc, updateDoc, deleteDoc, deleteField, writeBatch, waitForPendingWrites, serverTimestamp, Timestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { firebaseConfig, LOGIN_DOMAIN } from "../config.js";
-import { MAX_MIN, HOUR, DAY, START_WIN, addDays, atHour, dayKey, startOfWeek, teamsAt, remember, compute } from "./rules.js";
+import { MAX_MIN, HOUR, DAY, START_WIN, addDays, atHour, dayKey, startOfWeek, teamsAt, remember, compute, duelId } from "./rules.js";
 
 // On this computer the app always uses the offline practice database, never the real one.
 const LOCAL = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname);
@@ -412,7 +412,9 @@ export async function cancelFlight(id) {
   try { await deleteDoc(id.startsWith("my_") ? ref("myflights", id.slice(3)) : ref("flights", id)); }
   catch (e) { throw fail(denied(e) ? "Too late to turn back: that only works on the day you took off." : `Couldn't cancel. ${offline}`); }
 }
-export const sendDuel = (to, stake) => invite("duels", { to, stake });
+// hours: how long it lasts, kept in its ID (core/rules.js, duelId).
+export const sendDuel = (to, stake, hours) => setDoc(ref("duels", duelId(hours, doc(collection(db, "duels")).id)), { to, stake, from: uid(), status: "pending", createdAt: serverTimestamp() })
+  .catch(() => { throw fail(`Couldn't send the challenge. ${offline}`); });
 export const answerDuel = (id, yes) => answer("duels", id, yes);
 export const withdrawDuel = id => withdraw("duels", id);
 // A sender whose switch is already on saw the warning on the form, so sending is their yes.

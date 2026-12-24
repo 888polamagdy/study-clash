@@ -2,7 +2,7 @@
 
 // Take points off someone, for one session, by typing the number. For a timer that was left on by accident.
 // The session itself is never changed, so hours, streak and coins stay; the points come back with "Give back".
-import { SETTINGS, NORMAL, ROUTE, settingOk, ruleAt, duelLength, hourName, round, cutsOf, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
+import { SETTINGS, NORMAL, ROUTE, settingOk, ruleAt, BALANCE_FROM, round, cutsOf, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
 
 const el = (tag, cls = "", text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
 const field = (label, x, id) => { const l = el("label", "cutf"); x.id = id; l.append(el("span", "", label), x); return l; };
@@ -49,21 +49,14 @@ export function createCuts({ box, S, D, calc, now, nameOf, day, ask, act, toast,
 export function fold(title, ...x) { const d = el("details", "card fold"), s = el("summary"), v = el("small", "foldv"); s.append(el("h3", "", title), v); d.append(s, ...x); d.now = t => { if (v.textContent !== t) v.textContent = t; }; return d; }
 
 // When a duel can begin, and how long it lasts.
-export const duelTimesText = (data, ms) => { const { duelOpen: open, duelClose: close } = ruleAt(data, ms); return `Duels can start ${open === close ? "at any hour" : `from ${hourName(open)} to ${hourName(close)}`} and last ${duelLength(data, ms)}.`; };
 
 // Every other number the admin can change. One form for each group, saved as one dated line (rules.js, SETTINGS).
 // now: what the closed row says. say: one example in words, written again with every key. Each number: [key, question, explanation, choices].
-const big = s => s[0].toUpperCase() + s.slice(1), n1 = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`, at = h => hourName(((h % 24) + 24) % 24);
-const HOURS = Array.from({ length: 24 }, (_, h) => [h, big(hourName(h))]), CITIES = ROUTE.slice(1).map((c, i) => [c[0], i + 1]);
+const n1 = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const CITIES = ROUTE.slice(1).map((c, i) => [c[0], i + 1]);
 const FILM = [[1, "Sunday only"], [2, "Sunday and Monday"], [3, "Until Tuesday night"], [4, "Until Wednesday night"], [5, "Until Thursday night"], [6, "Until Friday night"], [7, "The whole week"]];
-const later = (h, n) => { const d = Math.floor((h + n) / 24); return `${at(h + n)}${d === 0 ? " the same day" : d === 1 ? " the next day" : ` ${d} days later`}`; };
 const sunday = ms => new Date(ms).toLocaleDateString("en-GB", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long" });
 const GROUPS = [
-  { title: "Duels", top: true, now: r => `${n1(r.duelHours, "hour")} each, ${r.duelOpen === r.duelClose ? "start any time" : `start ${at(r.duelOpen)} to ${at(r.duelClose)}`}`,
-    note: "Two people each put up points. Whoever studies more before the duel ends takes both.",
-    say: r => { const h = r.duelOpen === r.duelClose ? 17 : r.duelOpen; return `Example: a friend accepts at ${at(h)}. The duel runs until ${later(h, r.duelHours)}, and the result shows one hour after that. The winner needs at least ${n1(r.duelMin, "minute")} of study.${r.duelOpen === r.duelClose ? "" : ` Nobody can start a duel between ${at(r.duelClose)} and ${at(r.duelOpen)}.`}`; },
-    foot: "When points start again on a Sunday, every duel ends by midnight the night before. Duels that are already running don't change.",
-    rows: [["duelHours", "How many hours does a duel last?", "Counted from the moment the friend accepts. 24 means until the same time tomorrow."], ["duelMin", "How many minutes must the winner study?", "If nobody studies this much, both get their points back. In steps of 5."], ["duelOpen", "Duels can start from", "The earliest hour someone can start a duel."], ["duelClose", "Duels can start until", "After this hour nobody can start one, but a duel that is running goes on. For all day and night, pick the same hour in both."]] },
   { title: "Travel", now: r => `${CITIES.map(([, i]) => r["t" + i]).join(", ")} hours`,
     note: "How many hours of study earn the ticket to each city. People go in this order, and each ticket starts counting after the one before.",
     say: r => `Example: someone who studies 10 hours a week gets to fly to ${CITIES[0][0]} after about ${n1(Math.max(1, Math.round((r.t1 - 2) / 10)), "week")}.`,
@@ -74,10 +67,11 @@ const GROUPS = [
     say: (r, S, ms) => { const to = round(S, ms).to; return `The next restart is ${sunday(to)}. After that: ${sunday(addDays(to, 7 * r.resetWeeks))}, then ${sunday(addDays(to, 14 * r.resetWeeks))}.`; },
     foot: "A change waits for the next restart, so nobody loses points halfway. The team quest, the knockout and the film stay weekly.",
     rows: [["resetWeeks", "How often do points start again?", "Every week gives everyone a fresh chance most often. With more weeks, a good or a bad week counts for longer.", [[1, "Every week"], [2, "Every 2 weeks"], [3, "Every 3 weeks"], [4, "Every 4 weeks"]]]] },
-  { title: "Points and prizes", now: r => `Quest +${r.questPts}, knockout +${r.koPrize}`,
-    note: "Extra points on top of the points for studying.",
+  { title: "Points and prizes", now: r => `Knockout +${r.koPrize}, quest +${r.questPts}, bet ${r.betPts} an hour`,
+    note: "Extra points on top of the points for studying. The hardest things should pay the most.",
+    say: r => `Example: whoever wins a knockout of 8 people gets ${r.koRound} + ${r.koRound} + ${r.koPrize} = ${2 * r.koRound + r.koPrize} points. A bet of 3 hours wins or loses ${3 * r.betPts}. An hour of studying together wins or loses ${r.togetherPts}.`,
     foot: "New numbers count from now on. Points people already have stay the same.",
-    rows: [["questPts", "Team quest", "Points for each teammate when the whole team reaches the weekly hours."], ["koPrize", "Knockout winner", "Points for the person who wins the knockout that starts on Sunday."], ["masterPrize", "Master final winner", "Once a month the two best knockout players meet. Points for the winner."], ["streakMin", "Minutes a day for a streak", "Study at least this long in a day and the streak goes on. A change starts tomorrow. In steps of 5."], ["togetherMax", "Study together, wins a day", "How many times a day one person can win points by studying together."]] },
+    rows: [["koPrize", "Knockout winner", "Points for the person who wins the knockout that starts on Sunday."], ["koRound", "Knockout, each round won", "Points for every round someone wins before the final. Going straight through a round gives nothing."], ["masterPrize", "Master final winner", "Once a month the two best knockout players meet. Points for the winner."], ["questPts", "Team quest", "Points for each teammate when the whole team reaches the weekly hours."], ["betPts", "Bet on yourself, points an hour", "What someone wins or loses for each hour they bet, up to 6 hours. An hour of study itself gives about 10, so keep this well below that."], ["togetherPts", "Study together, points an hour", "What each teammate wins or loses for each hour together."], ["duelMin", "Duels, least minutes to win", "If nobody studies this much in a duel, both get their points back. In steps of 5."], ["streakMin", "Minutes a day for a streak", "Study at least this long in a day and the streak goes on. A change starts tomorrow. In steps of 5."], ["togetherMax", "Study together, wins a day", "How many times a day one person can win points by studying together."]] },
   { title: "Shop prices", now: r => `Shield ${r.shield}, booster ${r.booster} coins`,
     note: "People earn 1 coin for every 30 minutes of study.",
     say: r => `So a shield takes ${n1(r.shield / 2, "hour")} of study, and a booster ${n1(r.booster / 2, "hour")}.`,
@@ -86,10 +80,11 @@ const GROUPS = [
     rows: [["filmDays", "How long can people watch it?", "After that it closes, and next week's film opens on the next Sunday.", FILM]] }
 ];
 export function createSettings({ top, box, S, D, now, act, toast, main = "btn pri", plain = "btn" }) {
+  const soon = () => Math.max(now(), BALANCE_FROM); // until that Sunday the page shows the numbers that are about to begin
   const forms = GROUPS.map(g => {
     const form = el("form", "setform"), line = el("div", "setline"), inputs = {}, names = {}, save = el("button", main, "Save"), normal = el("button", plain, "Normal numbers"), foot = el("div", "setfoot"), say = el("p", "setsay"), f = { touched: false, shown: "" };
     for (const [key, label, help, kind] of g.rows) {
-      const list = kind || (key === "duelOpen" || key === "duelClose" ? HOURS : null); let x;
+      const list = kind || null; let x;
       if (list) { x = el("select"); x.append(...list.map(([v, t]) => { const o = el("option", "", t); o.value = v; return o; })); }
       else { x = el("input"); Object.assign(x, { type: "text", inputMode: "numeric", autocomplete: "off", maxLength: 3 }); }
       inputs[key] = x; names[key] = label; const l = field(label, x, "set-" + key), h = el("small", "", help); h.id = "help-" + key; x.setAttribute("aria-describedby", h.id); l.append(h); line.append(l);
@@ -103,7 +98,7 @@ export function createSettings({ top, box, S, D, now, act, toast, main = "btn pr
     form.oninput = () => { f.touched = true; tell(); };
     normal.onclick = () => { put(NORMAL); f.touched = true; toast("Press Save to use the normal numbers."); };
     form.onsubmit = async e => {
-      e.preventDefault(); const r = ruleAt(S, now()), out = {};
+      e.preventDefault(); const r = ruleAt(S, soon()), out = {};
       for (const [k, x] of Object.entries(inputs)) {
         const v = read(x), [, lo, hi, step] = SETTINGS[k];
         if (!settingOk(k, v)) { x.focus(); return toast(`${names[k].replace(/\?$/, "")}: a whole number from ${lo} to ${hi}${step > 1 ? `, in steps of ${step}` : ""}.`); }
@@ -112,7 +107,7 @@ export function createSettings({ top, box, S, D, now, act, toast, main = "btn pr
       if (!Object.keys(out).length) { f.touched = false; return toast("Nothing has changed."); }
       save.disabled = true; if (await act(D.setRules(out))) { f.touched = false; toast("Saved for everyone"); } save.disabled = false;
     };
-    f.draw = () => { const r = ruleAt(S, now()), key = JSON.stringify(Object.keys(inputs).map(k => r[k])); card.now(g.now(r)); if (f.touched || f.shown === key) { if (!f.touched) tell(); return; } f.shown = key; put(r); }; // never over what the admin is typing
+    f.draw = () => { const r = ruleAt(S, soon()), key = JSON.stringify(Object.keys(inputs).map(k => r[k])); card.now(g.now(r)); if (f.touched || f.shown === key) { if (!f.touched) tell(); return; } f.shown = key; put(r); }; // never over what the admin is typing
     return f;
   });
   return () => forms.forEach(f => f.draw());
