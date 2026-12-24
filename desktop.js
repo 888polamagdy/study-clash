@@ -687,6 +687,7 @@ let swallow = 0;
 addEventListener("pointerdown", e => { const b = e.target.closest("button"); if (wake() && e.pointerType === "touch" && !(b && (b.id === "go" || b.classList.contains("friend")))) swallow = Date.now(); }, true);
 addEventListener("click", e => { if (Date.now() - swallow < 700) { swallow = 0; e.preventDefault(); e.stopPropagation(); } }, true);
 setInterval(tick, 250);
+window.Fresh.busy = () => !!S.active[S.uid] || !!S.brk || !!S.stopping || LAYERS.some(id => $(id).classList.contains("on")); // no update by itself now (core/fresh.js)
 
 $("go").onclick = e => { if (e.detail > 1) return; S.active[S.uid] ? stopClick() : startClick(); };
 $("breakBtn").onclick = () => { const a = S.active[S.uid]; if (a) { a.pausedAtMs ? play.resume() : play.pause(); act(a.pausedAtMs ? D.resume() : D.pause()); } };

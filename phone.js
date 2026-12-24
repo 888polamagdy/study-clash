@@ -407,6 +407,7 @@ $("ticks").innerHTML = Array.from({ length: 60 }, (_, i) => {
 }).join("");
 drawMode();
 setInterval(tick, 1000);
+window.Fresh.busy = () => !!S.active[S.uid] || !!S.brk || !!S.stopping || !$("sheet").classList.contains("hidden"); // no update by itself now (core/fresh.js)
 // A result that comes while nobody touches the phone (a duel or a landing at 1 AM) shows within a minute.
 setInterval(() => { if (S.uid && !document.hidden && (S.sessions.length || Object.keys(S.duels).length)) { S.calc = null; render(); celebrate(); } }, 60000);
 function tick() {
