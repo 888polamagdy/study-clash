@@ -95,7 +95,7 @@ const S = {
   brk: JSON.parse(store("sc_brk") || "null"),
   dim: store("sc_dim") !== "0", rain: store("sc_video") !== "0", window: store("sc_window") !== "0", env: store("sc_env") !== "0", clock: ["low", "off"].includes(store("sc_clock")) ? store("sc_clock") : "mid",
   sound: ["Rain", "Lo-fi", "Off"].includes(store("sc_snd")) ? store("sc_snd") : "Rain",
-  stake: 10, duelH: Math.min(24, Math.max(1, Math.round(Number(localStorage.getItem("sc_duel_h"))) || 8)), betH: 2, tgMin: 45, stopping: false
+  stake: 10, duelH: Math.min(24, Math.max(1, Math.round(Number(localStorage.getItem("sc_duel_h"))) || 8)), tgMin: 45, stopping: false
 };
 
 /* ---------- people and points ---------- */
@@ -516,11 +516,11 @@ const autoStop = () => Date.now() < (S.retryAt || 0) ? Promise.resolve(false) : 
 
 function openDone({ minutes, mode, subject, startMs, pausedMs, before }) {
   S.calc = null;
-  const id = `${S.uid}_${startMs}`, base = ptsFor({ startMs, minutes, mode }), drop = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id];
+  const id = `${S.uid}_${startMs}`, base = ptsFor({ startMs, minutes, mode }), drop = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id], long = R.longFor(calc(), S.uid, id);
   const news = [];
   if (before.longest && minutes > before.longest) news.push(["Longest session", `${minutes} min`, `old best ${before.longest} min`]);
   if (before.day && before.today + minutes > before.day && before.today <= before.day) news.push(["Biggest day", `${hrs(before.today + minutes)} h`, `old best ${hrs(before.day)} h`]);
-  const extra = boost ? boost.extra : 0, total = base + extra + drop;
+  const extra = boost ? boost.extra : 0, total = base + extra + drop + long;
   let d = .5; const next = () => `--d:${(d += .4).toFixed(1)}s`;
   const box = $("doneBox");
   box.innerHTML = safe(html`<div class="dn-top"><div><div class="muted small">Session complete</div><h2>${minutes} min of ${subject}</h2>${pausedMs >= 60000 ? html`<div class="muted small">${Math.round(pausedMs / 60000)} min of breaks left out.</div>` : ""}</div></div>
@@ -528,6 +528,7 @@ function openDone({ minutes, mode, subject, startMs, pausedMs, before }) {
     <div class="dn-list">
       <div class="dn-row" style="${next()}"><span>Session points</span><b class="num">+${base.toFixed(1)}</b></div>
       ${boost ? html`<div class="dn-row" style="${next()}"><span>${boost.kind === "booster" ? "Booster 1.25×" : `Comeback ${R.comebackX(startMs)}×`}</span><b class="num">+${extra.toFixed(1)}</b></div>` : ""}
+      ${long ? html`<div class="dn-row" style="${next()}"><span>Long day, double points</span><b class="num">+${long.toFixed(1)}</b></div>` : ""}
       ${drop ? html`<div class="dn-row drop" style="${next()}"><span>Surprise bonus</span><b class="num" id="dnDrop"></b></div>` : ""}
       <div class="dn-row" style="${next()}"><span>New building in your city</span><b>#${before.n + 1}</b></div>
       ${news.map(([k, v, o]) => html`<div class="dn-row best" style="${next()}"><span><em>New best</em> ${k}</span><b class="num">${v}<small>${o}</small></b></div>`)}
@@ -859,7 +860,6 @@ function questCard() {
     ${members.length < 2 ? html`<p class="lead">Quests need at least 2 teammates.</p>` : html`<p class="muted small">${t.name}: each of you ${target} h this week. All hit it, +${rule().questPts} each. One misses, nobody gets it.</p>
     <div class="scroll">${rows.map(r => html`<div class="qrow"><div class="setrow"><span>${nameOf(r.uid)}${r.uid === S.uid ? " (you)" : ""}</span><span class="num muted">${hrs(r.min)} of ${target} h</span></div><div class="bar"><i style="width:${clamp(r.min / (target * 60)) * 100}%"></i></div></div>`)}</div>`}`;
 }
-const hoursTxt = h => h % 1 ? (Math.floor(h) ? Math.floor(h) + "½" : "½") : String(h);
 function stepper(name, value, label) {
   return html`<div class="stepper"><button class="btn" data-act="step" data-id="${name}:-1" data-f="${name}-" aria-label="Less">−</button><span><b class="num">${value}</b><small class="muted">${label}</small></span><button class="btn" data-act="step" data-id="${name}:1" data-f="${name}+" aria-label="More">+</button></div>`;
 }
@@ -869,10 +869,11 @@ function betCard() {
     const b = today;
     return html`<h3>Bet on yourself<span class="tag ${b.won ? "t-go" : "t-gd"}">${b.won ? `Won, +${b.win}` : `${b.stake} pts staked`}</span></h3><div class="num huge">${hm(b.m)} <span class="muted">of ${hm(b.hours * 60)}</span></div><div class="bar"><i style="width:${clamp(b.m / (b.hours * 60)) * 100}%"></i></div><p class="muted small">${b.won ? "You hit your goal today." : b.wait ? "Study time is over. The result comes at 1 AM, so a timer still running can be saved." : `Study it before midnight to win ${b.win} points. Miss it and you lose the ${b.stake}. A session counts once you stop it, by 1 AM at the latest.`}</p>`;
   }
-  S.betH = Math.min(S.betH, R.betMax(now()));
-  const stake = R.betPay(S, S.betH, now()), [ok, why] = R.canBet(S, S.uid, S.betH, now());
-  return html`<h3>Bet on yourself<span class="tag">Once a day</span></h3><p class="muted small">How many more hours will you study today? You put up ${R.betPay(S, 1, now())} points for each hour, and win as many on top.</p>
-    ${stepper("betH", hoursTxt(S.betH), "hours more today")}<p class="muted small">You have ${available()} points free.</p><button class="btn pri" data-act="bet" data-f="bet" ${ok ? "" : raw("disabled")}>Put up ${stake}, win ${stake}</button>${ok ? "" : html`<p class="why">${why}</p>`}`;
+  // Hidden until the day has been long enough.
+  const run = S.active[S.uid], sameDay = run && dayKey(run.startMs) === dayKey(now()), live = sameDay ? Math.floor(clamp((((run.pausedAtMs || now()) - run.startMs - (run.pausedMs || 0)) / 60000) / MAX_MIN) * MAX_MIN) : 0, l = R.longDay(S, c, S.uid, now(), live);
+  if (!l) return "";
+  const full = l.min >= l.to, got = l.pts >= .05 ? ` You have ${l.pts.toFixed(1)} extra points so far.` : "";
+  return html`<h3>Double points<span class="tag ${full ? "" : "t-go"}">${full ? "Done for today" : "Open today"}</span></h3><div class="num huge">${hm(l.min)} <span class="muted">today</span></div><div class="bar"><i style="width:${clamp((l.min - l.from) / (l.to - l.from)) * 100}%"></i></div><p class="muted small">${full ? `That was the most that counts double in one day.${got}` : `You passed ${l.from / 60} hours, so every hour now counts double, up to ${l.to / 60} hours.${got}`}</p>`;
 }
 
 /* ---------- study together ---------- */
@@ -974,7 +975,7 @@ function renderChallenges() {
   paint($("duelCard"), duelCard());
   paint($("togetherCard"), togetherCard());
   paint($("questCard"), questCard());
-  paint($("betCard"), betCard());
+  const extra = betCard(); $("betCard").hidden = !extra; paint($("betCard"), extra);
   paint($("recentCard"), recentCard());
 }
 
@@ -1272,7 +1273,7 @@ function celebrate() {
   for (const w of wins) {
     if (old.includes(w.key) || TOLD.has(w.key)) continue;
     TOLD.add(w.key); const shown = () => store("sc_seen", JSON.stringify([...(seen() || []), w.key]));
-    if (w.why === "surprise") { shown(); continue; } // the finished session shows it
+    if (w.why === "surprise" || w.why === "long") { shown(); continue; } // the finished session shows it
     const pts = Math.round(w.pts * 10) / 10, members = id => S.teams[id]?.members || [S.uid], mine_ = nameOf(S.uid), names = ids => ids.map(u => nameOf(u));
     // a match you played: who it was against, the points, and the wall it hangs on
     const match = (k, r) => { const m = k.rounds[r].find(m => m.a === S.uid || m.b === S.uid), a = m.a === S.uid, u = a ? m.b : m.a; return { ...R.koBoard(k, S.uid, nameOf), at: r, mine_, me: team([S.uid])[0], name: nameOf(u), face: face(nameOf(u), colorOf(u)), mine: Math.round(a ? m.pa : m.pb), theirs: Math.round(a ? m.pb : m.pa), players: k.people.length }; };
@@ -1335,15 +1336,9 @@ const ACT = {
   declineDuel: id => act(D.answerDuel(id, false)),
   withdrawDuel: id => act(D.withdrawDuel(id)),
   step: v => {
-    const [k, dir] = v.split(":"), [min, max, by] = k === "betH" ? [.5, R.betMax(now()), .5] : [15, 180, 15];
+    const [k, dir] = v.split(":"), [min, max, by] = [15, 180, 15];
     const was = S[k]; S[k] = clamp(S[k] + by * Number(dir), min, max); if (S[k] === was) return; play.notch(); render();
     const card = document.querySelector(`[data-f="${k}+"]`)?.closest(".card"); card?.querySelectorAll(".stepper b,.stakes b,.btn.pri").forEach(freshText);
-  },
-  bet: async () => {
-    const h = S.betH, stake = R.betPay(S, h, now()), [ok, why] = R.canBet(S, S.uid, h, now());
-    if (!ok) return toast(why);
-    if (!(await ask(`Bet ${stake} points that you'll study ${h} h more today? Hit it and win ${stake}. Miss it and lose ${stake}.`))) return;
-    if (await act(D.placeBet(h, h * PTS_PER_HOUR))) toast("Bet placed. Go get it.");
   },
   inviteTeam: async () => {
     const stake = togetherStake(S.tgMin), [ok, why] = togetherOk({ minutes: S.tgMin, stake });

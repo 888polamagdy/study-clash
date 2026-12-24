@@ -2,7 +2,7 @@
 
 // Take points off someone, for one session, by typing the number. For a timer that was left on by accident.
 // The session itself is never changed, so hours, streak and coins stay; the points come back with "Give back".
-import { SETTINGS, NORMAL, ROUTE, settingOk, ruleAt, BALANCE_FROM, round, cutsOf, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
+import { SETTINGS, NORMAL, ROUTE, km, settingOk, ruleAt, BALANCE_FROM, round, cutsOf, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
 
 const el = (tag, cls = "", text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
 const field = (label, x, id) => { const l = el("label", "cutf"); x.id = id; l.append(el("span", "", label), x); return l; };
@@ -57,21 +57,21 @@ const CITIES = ROUTE.slice(1).map((c, i) => [c[0], i + 1]);
 const FILM = [[1, "Sunday only"], [2, "Sunday and Monday"], [3, "Until Tuesday night"], [4, "Until Wednesday night"], [5, "Until Thursday night"], [6, "Until Friday night"], [7, "The whole week"]];
 const sunday = ms => new Date(ms).toLocaleDateString("en-GB", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long" });
 const GROUPS = [
-  { title: "Travel", now: r => `${CITIES.map(([, i]) => r["t" + i]).join(", ")} hours`,
-    note: "How many hours of study earn the ticket to each city. People go in this order, and each ticket starts counting after the one before.",
-    say: r => `Example: someone who studies 10 hours a week gets to fly to ${CITIES[0][0]} after about ${n1(Math.max(1, Math.round((r.t1 - 2) / 10)), "week")}.`,
+  { title: "Travel", now: r => `${r.kmHour} km for each hour of study`,
+    note: "Tickets go by distance: the further a city is from the one before, the more study it takes. Change how far one hour of study takes someone. A smaller number makes travel harder.",
+    say: r => `So the tickets take: ${CITIES.map(([name, i]) => { const d = km(ROUTE[i - 1], ROUTE[i]); return `${name} ${n1(Math.max(1, Math.round(d / r.kmHour)), "hour")} (${d.toLocaleString("en-US")} km)`; }).join(", ")}.`,
     foot: "Everyone gets the first 2 hours free. The flight itself always takes as long as the real one. Someone who is already in the air isn't affected.",
-    rows: [...CITIES.map(([name, i]) => ["t" + i, name, i === 1 ? "Hours of study, from Cairo." : `Hours of study, after ${CITIES[i - 2][0]}.`]), ["flightPts", "Points for landing", "Given once for each city, with the stamp."]] },
+    rows: [["kmHour", "Kilometres for each hour of study", "In steps of 5."], ["flightPts", "Points for landing", "Given once for each city, with the stamp."]] },
   { title: "Points restart", now: r => r.resetWeeks === 1 ? "Every week" : `Every ${r.resetWeeks} weeks`,
     note: "Points, rankings and teams start again from zero on a Sunday at midnight. Hours, streaks, coins, stamps and medals always stay.",
     say: (r, S, ms) => { const to = round(S, ms).to; return `The next restart is ${sunday(to)}. After that: ${sunday(addDays(to, 7 * r.resetWeeks))}, then ${sunday(addDays(to, 14 * r.resetWeeks))}.`; },
     foot: "A change waits for the next restart, so nobody loses points halfway. The team quest, the knockout and the film stay weekly.",
     rows: [["resetWeeks", "How often do points start again?", "Every week gives everyone a fresh chance most often. With more weeks, a good or a bad week counts for longer.", [[1, "Every week"], [2, "Every 2 weeks"], [3, "Every 3 weeks"], [4, "Every 4 weeks"]]]] },
-  { title: "Points and prizes", now: r => `Knockout +${r.koPrize}, quest +${r.questPts}, bet ${r.betPts} an hour`,
+  { title: "Points and prizes", now: r => `Knockout +${r.koPrize}, quest +${r.questPts}, double after ${r.longDay} hours`,
     note: "Extra points on top of the points for studying. The hardest things should pay the most.",
-    say: r => `Example: whoever wins a knockout of 8 people gets ${r.koRound} + ${r.koRound} + ${r.koPrize} = ${2 * r.koRound + r.koPrize} points. A bet of 3 hours wins or loses ${3 * r.betPts}. An hour of studying together wins or loses ${r.togetherPts}.`,
+    say: r => `Example: whoever wins a knockout of 8 people gets ${r.koRound} + ${r.koRound} + ${r.koPrize} = ${2 * r.koRound + r.koPrize} points. Someone who studies ${r.longDay + 2} hours in a day gets double points for the last 2. An hour of studying together wins or loses ${r.togetherPts}.`,
     foot: "New numbers count from now on. Points people already have stay the same.",
-    rows: [["koPrize", "Knockout winner", "Points for the person who wins the knockout that starts on Sunday."], ["koRound", "Knockout, each round won", "Points for every round someone wins before the final. Going straight through a round gives nothing."], ["masterPrize", "Master final winner", "Once a month the two best knockout players meet. Points for the winner."], ["questPts", "Team quest", "Points for each teammate when the whole team reaches the weekly hours."], ["betPts", "Bet on yourself, points an hour", "What someone wins or loses for each hour they bet, up to 6 hours. An hour of study itself gives about 10, so keep this well below that."], ["togetherPts", "Study together, points an hour", "What each teammate wins or loses for each hour together."], ["duelMin", "Duels, least minutes to win", "If nobody studies this much in a duel, both get their points back. In steps of 5."], ["streakMin", "Minutes a day for a streak", "Study at least this long in a day and the streak goes on. A change starts tomorrow. In steps of 5."], ["togetherMax", "Study together, wins a day", "How many times a day one person can win points by studying together."]] },
+    rows: [["koPrize", "Knockout winner", "Points for the person who wins the knockout that starts on Sunday."], ["koRound", "Knockout, each round won", "Points for every round someone wins before the final. Going straight through a round gives nothing."], ["masterPrize", "Master final winner", "Once a month the two best knockout players meet. Points for the winner."], ["questPts", "Team quest", "Points for each teammate when the whole team reaches the weekly hours."], ["longDay", "Double points after, hours in a day", "Hidden until someone gets there. Everything they study after that on the same day counts double. A change starts tomorrow."], ["longMax", "Double points, most hours a day", "After this many double hours, study counts as normal again. It keeps people from staying up all night."], ["togetherPts", "Study together, points an hour", "What each teammate wins or loses for each hour together."], ["duelMin", "Duels, least minutes to win", "If nobody studies this much in a duel, both get their points back. In steps of 5."], ["streakMin", "Minutes a day for a streak", "Study at least this long in a day and the streak goes on. A change starts tomorrow. In steps of 5."], ["togetherMax", "Study together, wins a day", "How many times a day one person can win points by studying together."]] },
   { title: "Shop prices", now: r => `Shield ${r.shield}, booster ${r.booster} coins`,
     note: "People earn 1 coin for every 30 minutes of study.",
     say: r => `So a shield takes ${n1(r.shield / 2, "hour")} of study, and a booster ${n1(r.booster / 2, "hour")}.`,

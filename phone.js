@@ -3,7 +3,7 @@ import { createCuts, createSettings } from "./core/admin.js";
 import * as D from "./core/data.js";
 import {
   MAX_MIN, DAY, PTS_PER_HOUR, QUEST_HOURS, START_WIN, 
-  togetherStake, ptsFor, dayKey, startOfDay, startOfWeek, addDays, knockout, koStart, koPoints, koEntry, compute, journey, canDuel, canBet, canJoinTogether
+  togetherStake, ptsFor, dayKey, startOfDay, startOfWeek, addDays, knockout, koStart, koPoints, koEntry, compute, journey, canDuel, canJoinTogether
 } from "./core/rules.js";
 import * as R from "./core/rules.js";
 import { COLORS, lamp } from "./core/look.js"; // the same avatars and lamp as the laptop
@@ -24,7 +24,7 @@ const S = {
   uid: null, username: "", isAdmin: false, ready: false,
   users: {}, teams: {}, sessions: [], active: {}, duels: {}, bets: {}, buys: {}, meta: {},
   period: "week", view: "players", metric: "points", tab: "focus",
-  goal: Number(store("sc_goal")) || 45, stake: 10, duelH: Math.min(24, Math.max(1, Math.round(Number(localStorage.getItem("sc_duel_h"))) || 8)), betH: 2,
+  goal: Number(store("sc_goal")) || 45, stake: 10, duelH: Math.min(24, Math.max(1, Math.round(Number(localStorage.getItem("sc_duel_h"))) || 8)),
   stopping: false, calc: null
 };
 
@@ -318,10 +318,10 @@ async function stopTimer(auto, max) {
     const minutes = await D.stop(max);
     if (minutes === null) return;
     if (!minutes) { toast("Under a minute, so it wasn't saved."); return; }
-    S.calc = null; const id = `${S.uid}_${startMs}`, base = ptsFor({ startMs, minutes, mode }), surprise = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id], total = base + (boost?.extra || 0) + surprise, p = overtaken(pts, S.uid, total), days = currentStreak(S.uid);
+    S.calc = null; const id = `${S.uid}_${startMs}`, base = ptsFor({ startMs, minutes, mode }), surprise = R.surpriseFor({ id, startMs, minutes }), boost = calc().boosted[id], long = R.longFor(calc(), S.uid, id), total = base + (boost?.extra || 0) + surprise + long, p = overtaken(pts, S.uid, total), days = currentStreak(S.uid);
     // A Pomodoro goes straight on to its break, and one that stopped by itself has nobody watching.
     if (mode !== "pomo" && !auto && !document.hidden) Rewards.session({ title: `${minutes} min of ${subject}`, sub: paused >= 60000 ? `${Math.round(paused / 60000)} min of breaks left out.` : "", minutes, goal: S.goal, total, surprise,
-      rows: [["Session points", "+" + base.toFixed(1)], ...(boost ? [[boost.kind === "booster" ? "Booster 1.25×" : `Comeback ${R.comebackX(startMs)}×`, "+" + boost.extra.toFixed(1)]] : []), ...(longest && minutes > longest ? [["New best", `old one ${longest} min`]] : []), ...(days > streak ? [["Streak", `${days} days`]] : [])],
+      rows: [["Session points", "+" + base.toFixed(1)], ...(boost ? [[boost.kind === "booster" ? "Booster 1.25×" : `Comeback ${R.comebackX(startMs)}×`, "+" + boost.extra.toFixed(1)]] : []), ...(long ? [["Long day, double points", "+" + long.toFixed(1)]] : []), ...(longest && minutes > longest ? [["New best", `old one ${longest} min`]] : []), ...(days > streak ? [["Streak", `${days} days`]] : [])],
       passed: p && { name: nameOf(p.uid), now: p.now.toFixed(1), theirs: p.theirs.toFixed(1), rank: p.rank, more: p.more, face: face(nameOf(p.uid), colorOf(p.uid)), myFace: face(nameOf(S.uid), colorOf(S.uid)) } });
     else toast(`${auto ? "Stopped at 3 hours. " : ""}Saved ${minutes} min, +${fmtPts(ptsFor({ startMs, minutes, mode }))} pts` + (paused >= 60000 ? `. ${Math.round(paused / 60000)} min of breaks left out.` : ""));
     return true;
@@ -515,7 +515,7 @@ function celebrate() {
   for (const w of wins) {
     if (old.includes(w.key) || TOLD.has(w.key)) continue;
     TOLD.add(w.key); const shown = () => store("sc_seen", JSON.stringify([...(seen() || []), w.key]));
-    if (w.why === "surprise") { shown(); continue; } // the finished session shows it
+    if (w.why === "surprise" || w.why === "long") { shown(); continue; } // the finished session shows it
     const pts = Math.round(w.pts * 10) / 10, members = id => S.teams[id]?.members || [S.uid], mine_ = nameOf(S.uid), names = ids => ids.map(u => nameOf(u));
     // a match you played: who it was against, the points, and the wall it hangs on
     const match = (k, r) => { const m = k.rounds[r].find(m => m.a === S.uid || m.b === S.uid), a = m.a === S.uid, u = a ? m.b : m.a; return { ...R.koBoard(k, S.uid, nameOf), at: r, mine_, me: team([S.uid])[0], name: nameOf(u), face: face(nameOf(u), colorOf(u)), mine: Math.round(a ? m.pa : m.pb), theirs: Math.round(a ? m.pb : m.pa), players: k.people.length }; };
@@ -741,15 +741,14 @@ function renderChallenges() {
     const go = el("button", "primary", "New challenge");
     go.onclick = () => { S.chStep = "pick"; haptic(4); renderChallenges(); };
     hero.replaceChildren(el("div", "kick", "Challenges"), el("div", "big", "No challenge running"),
-      el("p", "lead", `Duel a friend, study with your team, or bet on yourself. You have ${available()} pts.`), go);
+      el("p", "lead", `Duel a friend, or study with your team. You have ${available()} pts.`), go);
   } else {
     const head = el("div", "stephead"), back = el("button", "back", "‹ Back");
     back.onclick = () => { S.chStep = S.chStep === "pick" || curs.length ? "" : "pick"; renderChallenges(); };
-    const titles = { pick: "New challenge", duel: "Duel", together: "Study together", bet: "Bet on yourself" };
+    const titles = { pick: "New challenge", duel: "Duel", together: "Study together" };
     head.append(back);
     hero.replaceChildren(head, el("div", "big", titles[S.chStep]));
     if (S.chStep === "pick") {
-      const betToday = Object.values(c.betResults).some(b => b.uid === S.uid && dayKey(b.createdAtMs) === dayKey(now()));
       const team = teamOf(S.uid), mates = team ? (team[1].members || []).length : 0;
       const opt = (k, t, sub, off) => {
         const b = el("button", "pick"), g = el("div", "grow"); g.append(el("b", "", t), el("span", "", sub));
@@ -758,13 +757,12 @@ function renderChallenges() {
       };
       hero.append(
         opt("duel", "Duel", blockedFor("duel") || R.duelsClosed(S, now()) || `Starts when they accept. Most study wins, and you choose how long it lasts.`, blockedFor("duel") || R.duelsClosed(S, now())),
-        opt("together", "Study together", mates < 2 ? "You need a teammate for this." : blockedFor("together") || "You and your teammates study now. Everyone finishes or everyone loses.", mates < 2 || blockedFor("together")),
-        opt("bet", "Bet on yourself", betToday ? "You've already bet today." : blockedFor("bet") || "Set today's goal. Hit it and win your stake.", betToday || blockedFor("bet")));
-    } else if (S.chStep === "bet") { renderBet(); hero.append($("bet")); }
-    else if (S.chStep === "together") { renderTogether(); hero.append($("together")); }
+        opt("together", "Study together", mates < 2 ? "You need a teammate for this." : blockedFor("together") || "You and your teammates study now. Everyone finishes or everyone loses.", mates < 2 || blockedFor("together")));
+    } else if (S.chStep === "together") { renderTogether(); hero.append($("together")); }
     else { renderDuelForm(); hero.append($("duelForm")); }
   }
 
+  renderLong(c);
   // Invites: duels sent to you, and teammates asking to study now
   const inv = [];
   for (const [id, d] of Object.entries(S.duels)) {
@@ -772,7 +770,8 @@ function renderChallenges() {
     const row = el("div", "irow"), g = el("div", "grow");
     g.append(el("b", "", `${otherOf(d)} challenged you`), el("span", "", `${R.hoursText(R.duelHours(S, id, now()))}, ${fmtStake(d.stake)} stake. Accept now and it ends ${duelEnds(id)}.`));
     const no = el("button", "", "Decline"), yes = el("button", "ok", "Accept");
-    if (!canAfford(d.stake)) { yes.disabled = true; yes.textContent = `Need ${d.stake} pts`; }
+    if (S.active[S.uid]) { yes.disabled = true; g.append(el("span", "", "Stop your timer first. Then you can accept.")); }
+    else if (!canAfford(d.stake)) { yes.disabled = true; yes.textContent = `Need ${d.stake} pts`; }
     yes.onclick = () => { if (busy("duel") || refuse(canDuel(S, S.uid, d.from, d.stake, now(), id))) return; haptic(8); act(D.answerDuel(id, true)); };
     no.onclick = () => act(D.answerDuel(id, false));
     row.append(g, no, yes); inv.push(row);
@@ -844,6 +843,14 @@ $("duelSend").onclick = async () => {
   render();
 };
 
+// Hidden until the day has been long enough (D-106).
+function renderLong(c) {
+  const run = S.active[S.uid], live = run && dayKey(run.startMs) === dayKey(now()) ? Math.floor(Math.max(0, Math.min(MAX_MIN, ((run.pausedAtMs || now()) - run.startMs - (run.pausedMs || 0)) / 60000))) : 0, l = R.longDay(S, c, S.uid, now(), live), box = $("long");
+  box.classList.toggle("hidden", !l); if (!l) return;
+  const full = l.min >= l.to, got = l.pts >= .05 ? ` You have ${l.pts.toFixed(1)} extra points so far.` : "", head = el("div", "row"); head.style.justifyContent = "space-between";
+  head.append(el("b", "", "Double points"), el("span", "pill " + (full ? "" : "ok"), full ? "Done for today" : "Open today"));
+  box.replaceChildren(head, el("div", "big", `${hm2(l.min)} today`), bar(Math.max(0, l.min - l.from) / (l.to - l.from)), el("p", "muted small", full ? `That was the most that counts double in one day.${got}` : `You passed ${l.from / 60} hours, so every hour now counts double, up to ${l.to / 60} hours.${got}`));
+}
 function renderBet() {
   const box = $("bet"), c = calc();
   const today = Object.entries(c.betResults).find(([, b]) => b.uid === S.uid && (b.wait || dayKey(b.createdAtMs) === dayKey(now())));
@@ -857,24 +864,7 @@ function renderBet() {
     box.replaceChildren(head, top, bar(b.m / (b.hours * 60), b.won));
     return;
   }
-  const go = el("button", "primary"), have = el("p", "hint");
-  S.betH = Math.min(S.betH, R.betMax(now()));
-  const stake = () => R.betPay(S, S.betH, now());
-  const label = () => {
-    const ok = canAfford(stake());
-    go.disabled = !ok;
-    go.textContent = ok ? `Put up ${stake()} pts, win ${stake()}` : `You need ${stake()} pts`;
-    have.textContent = `You have ${available()} pts to bet with.`;
-  };
-  const hChips = dial(S.betH, "hours more today", v => { S.betH = v; label(); }, 0.5, R.betMax(now()), 0.5, hoursTxt);
-  label();
-  go.onclick = async () => {
-    if (busy("bet")) return;
-    if (refuse(canBet(S, S.uid, S.betH, now()))) return;
-    if (!(await ask(`Bet ${stake()} points that you'll study ${S.betH} h more today? Hit it and win ${stake()}. Miss it and lose ${stake()}.`))) return;
-    if (await act(D.placeBet(S.betH, S.betH * PTS_PER_HOUR))) { S.chStep = ""; toast("Bet placed. Go get it."); render(); }
-  };
-  box.replaceChildren(el("p", "lead", "How many more hours will you study today? You put up " + R.betPay(S, 1, now()) + " pts for each hour, and win as many on top."), hChips, have, go);
+  box.replaceChildren();
 }
 
 function renderRanks() {
@@ -1031,7 +1021,6 @@ function renderMe() {
 /* ---------- points you can spend ---------- */
 const available = () => Math.max(0, Math.floor(R.available(S, S.uid, now(), undefined, calc())));
 function canAfford(p) { return p <= available(); }
-function hoursTxt(h) { return h % 1 ? (Math.floor(h) ? Math.floor(h) + "½" : "½") : String(h); }
 
 /* ---------- study together ---------- */
 async function joinTogether(id, t) {

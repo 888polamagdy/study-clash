@@ -399,8 +399,6 @@ const invite = (name, x) => addDoc(collection(db, name), { ...x, from: uid(), st
   .catch(() => { throw fail(`Couldn't send the challenge. ${offline}`); });
 const withdraw = (name, id) => deleteDoc(ref(name, id)).catch(() => { throw fail(`Couldn't take it back. ${offline}`); });
 
-export const placeBet = (hours, stake) => addToWeek("bets", dayKey(now()), { hours, stake, at: serverTimestamp() })
-  .catch(e => { throw fail(denied(e) ? "You already have a bet today." : `Couldn't place the bet. ${offline}`); });
 export const buyItem = (item, cost) => addToWeek("buys", "b" + Math.round(now()), { item, cost, at: serverTimestamp() })
   .catch(() => { throw fail("That didn't go through. Try again."); });
 // Someone who hides their studying books where only they can read it.

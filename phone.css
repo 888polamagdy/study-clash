@@ -713,3 +713,4 @@ body.focusing :is(.muted,.sub2,.ghost,.pomo){color:#dcd6d0}
 :root[data-look=light] .settings input.inline{border:0;border-bottom:1px solid var(--hair)}
 .foldv{margin-left:auto;color:var(--t2);font-weight:400;text-align:right;font-size:var(--s1);line-height:20px}.fold[open] .foldv{visibility:hidden}.cutf>small{color:var(--t2);font-size:var(--s1);line-height:20px}.setline .cutf{align-content:start}.setsay{margin:0;padding:12px 16px;border-radius:12px;background:var(--fill);color:var(--t1);font-size:var(--s1);line-height:20px}.setsay:empty{display:none}.setform>p{margin:0}
 .fold>summary{gap:12px}.fold>summary h3{flex:none}#tab-admin>.sec:first-child{margin-top:8px}
+#long .row{margin-bottom:8px}#long p{margin:12px 0 0}
