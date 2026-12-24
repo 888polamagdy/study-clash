@@ -7,6 +7,7 @@
   --bg:#000; --surface:#1c1c1e; --surface2:#2c2c2e; --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.36);
   --t1:#fff; --t2:#a9a9b2; --t3:#8e8e96; --hair:rgba(255,255,255,.1); --edge:rgba(255,255,255,.16);
   --acc:#ffd60a; --acc2:#ffe04a; --acc-ink:#1a1500; --live:#30d158; --bad:#ff7a72; --orange:#ff9f0a; --rest:#64d2ff;
+  --acc-t:var(--acc); --on-t1:#000; /* yellow as text, and text on the bright button */
   /* six sizes of text and nothing in between (the sixth is the clock) */
   --s1:14px; --s2:16px; --s3:20px; --s4:28px; --s5:44px; --clock:176px;
   /* one spacing scale: 4 8 12 16 24 32 48. Corners: 12 for fields, 24 for cards, round for buttons */
@@ -22,3 +23,19 @@
 .lampi.lit path{stroke:var(--acc)}.lampi.lit .head{fill:var(--acc)}.lampi.lit .beam{opacity:1;stroke:none}
 @media (prefers-reduced-transparency:reduce){.glassbar{background:var(--surface2);-webkit-backdrop-filter:none;backdrop-filter:none}}
 @media (prefers-contrast:more){:root{--t2:#d0d0d8;--t3:#b8b8c0;--hair:rgba(255,255,255,.3);--edge:rgba(255,255,255,.5)}}
+/* Light (core/theme.js sets data-look), for the phone, the laptop (more in day.css) and the join page. Ink, white paper and one yellow:
+   at night yellow is light, by day it is a highlighter pen that lies behind ink words.
+   Yellow can't be read on white, so here it always lies on ink or carries ink (the ring, the bars, the chosen tab), and yellow words turn dark amber. */
+:root[data-look=light]{color-scheme:light;
+  --bg:#efeeea; --surface:#fff; --surface2:#e2e0da; --fill:rgba(92,86,66,.13); --fill2:rgba(92,86,66,.26);
+  --t1:#15140f; --t2:#55534b; --t3:#67655c; --hair:rgba(30,26,14,.13); --edge:rgba(30,26,14,.16);
+  --acc-t:#7a5600; --on-t1:#fff; --live:#1b7433; --bad:#bd261d; --orange:#934e00; --rest:#0a648c; --ink:#15140f;
+  /* a sheet of paper on the desk: a hairline and a short, soft shadow */
+  --lift:0 0 0 1px rgba(30,26,14,.07),0 1px 2px rgba(30,26,14,.10),0 10px 24px -12px rgba(30,26,14,.22)}
+/* the full-screen stories keep their own colours */
+:root[data-look=light] :is(.wstory,.rw-film){color-scheme:dark;color:#fff;
+  --bg:#000; --surface:#1c1c1e; --surface2:#2c2c2e; --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.36);
+  --t1:#fff; --t2:#a9a9b2; --t3:#8e8e96; --hair:rgba(255,255,255,.1); --edge:rgba(255,255,255,.16);
+  --acc-t:#ffd60a; --on-t1:#000; --live:#30d158; --bad:#ff7a72; --orange:#ff9f0a; --rest:#64d2ff}
+:root[data-look=light] .lampi.lit path{stroke:var(--t1)}:root[data-look=light] .lampi.lit .head{fill:var(--acc);stroke:var(--t1)}:root[data-look=light] .lampi.lit .beam{stroke:none}
+@media (prefers-contrast:more){:root[data-look=light]{--t2:#2e2e33;--t3:#3c3c42;--hair:rgba(0,0,0,.4);--edge:rgba(0,0,0,.55)}}

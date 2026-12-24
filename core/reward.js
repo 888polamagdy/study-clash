@@ -133,7 +133,7 @@ export function createRewards(o) {
   WIN.together = d => ({ title: "You all finished", sub: d.sub, extra: [pts(d, 1500, "each")], art: chain(d.faces, "big go"), start: () => { beat(260, () => play.link(), 12); pay(1500, "team"); } });
   // a round number of days: the lamps light one after the other, up to today
   WIN.streak = d => { const n = Math.min(7, d.days), art = el("div", "rw-lamps"); art.innerHTML = lamps(d.city, d.days, "row"); // only our own drawings go in here
-    return { title: `${d.days} days in a row`, sub: d.days < 7 ? "Study 30 minutes tomorrow and the next lamp lights." : "Study 30 minutes tomorrow to keep them all lit.", art, start: () => { for (let i = 0; i < n; i++) if (!calm() || i === n - 1) beat(LAMP(i), () => play.streak(i, i === n - 1), i === n - 1 ? [12, 40, 12] : 5); } }; };
+    return { title: `${d.days} days in a row`, sub: d.days < 7 ? `Study ${d.need || 30} minutes tomorrow and the next lamp lights.` : `Study ${d.need || 30} minutes tomorrow to keep them all lit.`, art, start: () => { for (let i = 0; i < n; i++) if (!calm() || i === n - 1) beat(LAMP(i), () => play.streak(i, i === n - 1), i === n - 1 ? [12, 40, 12] : 5); } }; };
   WIN.medal = d => ({ title: `${d.tier} in ${d.subject}`, sub: `${d.hours} hours studied.${d.next ? ` ${d.next} comes at ${d.nextAt}.` : " There is nothing above this one."}`, art: medal(d), start: () => beat(620, () => play.medal(), [10, 60, 20]) });
   WIN.week = d => ({ title: "The week is yours", sub: `${d.pts} points, more than anyone else.`, art: el("div", "rw-master rw-week", el("i", "rw-rays"), crown(), d.me), start: () => beat(300, () => play.week(), [0, 740, 40]) });
   return {
@@ -165,7 +165,7 @@ export function createNews(o) {
   return { add(kind, data, shown) { if (kind === "lead") list = list.filter(n => n.kind !== "lead"); list.push({ kind, data, shown }); sign(); }, open, sign, hold(ms) { free = performance.now() + ms; setTimeout(open, ms + 20); } }; // hold: the page is still changing
 }
 // The place a moment was about lights up once when you are back on the page.
-export function glow(box) { if (!box || calm()) return; for (const e of [box.querySelector("h3,b,.big,.kick") || box]) e.animate([{ color: "#ffd60a" }, { color: "#ffd60a", offset: .4 }, {}], { duration: 1800, easing: "ease-out" }); }
+export function glow(box) { if (!box || calm()) return; const lit = getComputedStyle(document.documentElement).getPropertyValue("--acc-t").trim() || "#ffd60a"; for (const e of [box.querySelector("h3,b,.big,.kick") || box]) e.animate([{ color: lit }, { color: lit, offset: .4 }, {}], { duration: 1800, easing: "ease-out" }); }
 // The bar of a duel swings from the other side when the lead has changed hands.
 export function swing(bar) { if (!bar || calm()) return; const w = parseFloat(bar.style.width); bar.animate([{ width: 100 - w + "%" }, { width: w + "%" }], { duration: 900, easing: "cubic-bezier(.3,1.3,.4,1)" }); }
 

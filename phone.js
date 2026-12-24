@@ -1,12 +1,13 @@
 // The phone app: screens only. Points come from core/rules.js, the database from core/data.js.
+import { createCuts, createSettings } from "./core/admin.js";
 import * as D from "./core/data.js";
 import {
-  MAX_MIN, DAY, QUEST_PTS, PTS_PER_HOUR, QUEST_HOURS, START_WIN, SHIELD_COST, BOOSTER_COST, KO_PRIZE, DUEL_LAST_HOUR,
-  togetherStake, ptsFor, dayKey, startOfDay, startOfWeek, addDays, atHour, knockout, koStart, koPoints, koEntry, compute, journey, canDuel, canBet, canJoinTogether
+  MAX_MIN, DAY, PTS_PER_HOUR, QUEST_HOURS, START_WIN, 
+  togetherStake, ptsFor, dayKey, startOfDay, startOfWeek, addDays, knockout, koStart, koPoints, koEntry, compute, journey, canDuel, canBet, canJoinTogether
 } from "./core/rules.js";
 import * as R from "./core/rules.js";
 import { COLORS, lamp } from "./core/look.js"; // the same avatars and lamp as the laptop
-import { RULES, TOURS } from "./core/guide.js";
+import { guide } from "./core/guide.js";
 import { createWelcome } from "./core/welcome.js";
 import { createRewards, createNews, glow, swing, face, leadChange, overtaken, achieve, light, join, chain } from "./core/reward.js";
 import { muted, play, setCity, setMuted } from "./core/sound.js";
@@ -113,6 +114,7 @@ function ask(text, withInput, yesTxt = "OK", noTxt = "Cancel") { // closing it w
   });
 }
 const now = D.now;
+const rule = (ms = now()) => R.ruleAt(S, ms); // the admin's numbers
 const pad = n => String(n).padStart(2, "0");
 const nameOf = uid => (S.users[uid] && (S.users[uid].name || S.users[uid].username)) || "Someone";
 const colorOf = uid => COLORS[[...uid].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
@@ -277,12 +279,12 @@ function chipRow(box, items, isOn, onPick) {
   };
 })();
 function setRuler() { $("ruler").scrollLeft = (S.goal - RULER_MIN) / RULER_STEP * RTK + RTK / 2; }
-// Duels: today only, 5 to 30 points.
+// Duels: 24 hours from the moment they accept, 5 to 30 points.
 $("duelStake").className = "dsm";
 $("duelStake").replaceChildren(dial(S.stake, "each side puts up", v => { S.stake = v; duelHint(); }, 5, 30, 5, fmtStake));
 function duelHint() {
   const who = $("duelWho").value, [ok, why] = S.uid && who ? canDuel(S, S.uid, who, S.stake, now()) : [false, "Nobody to duel yet."];
-  $("duelHint").textContent = `Your hours against theirs, starting when they accept. Study counts until 10 PM, the result comes at 1 AM. Winner gets +${S.stake}, loser loses ${S.stake}.` + (S.uid ? ` You have ${available()} pts.` : "")
+  $("duelHint").textContent = `Your hours against theirs, starting when they accept. It lasts ${R.duelLength(S, now())}, and the result comes an hour later. Winner gets +${S.stake}, loser loses ${S.stake}.` + (S.uid ? ` You have ${available()} pts.` : "")
     + (teamOf(S.uid) ? " Teammates aren't on the list, since you're on the same side." : "");
   $("duelSend").disabled = !ok; $("duelSend").textContent = ok ? "Send challenge" : why;
 }
@@ -658,8 +660,8 @@ function bar(frac, ok) { const b = el("div", "bar" + (ok ? " ok" : "")); const i
 /* ---------- challenges: one at a time ---------- */
 // Your one running challenge: today's open bet, a duel you're in or sent, or a team session you're in or sent.
 // Your running challenges: today's open bet, a duel you're in or sent, a team session you're in or sent.
-// An invite is for today only, and duels close at 9 PM.
-const openInvite = x => x.status === "pending" && dayKey(x.createdAtMs) === dayKey(now()) && ("team" in x || now() < atHour(now(), DUEL_LAST_HOUR));
+// A duel invite can be answered for a day, a team invite until midnight.
+const openInvite = x => "team" in x ? x.status === "pending" && dayKey(x.createdAtMs) === dayKey(now()) : R.duelInvited(S, x, now());
 function curChallenges() {
   const c = calc(), mine = teamOf(S.uid), tid = mine ? mine[0] : null, out = [];
   for (const [id, b] of Object.entries(c.betResults)) if (b.uid === S.uid && !b.won && !b.over) out.push({ kind: "bet", id });
@@ -694,7 +696,7 @@ const togetherOk = invite => { const r = canJoinTogether(S, S.uid, invite, now()
 const myTid = () => { const m = teamOf(S.uid); return m ? m[0] : null; };
 const iAmB = d => d.to === S.uid;
 const otherOf = d => nameOf(iAmB(d) ? d.from : d.to);
-const duelTag = d => `Until 10 PM, ${fmtStake(d.stake)} stake`;
+const duelTag = (d, to) => `${to ? `Until ${new Date(to).toLocaleString("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" })}` : `For ${R.duelLength(S, now())}`}, ${fmtStake(d.stake)} stake`;
 
 function duelBox(id, d) {
   const c = calc(), other = otherOf(d), box = el("div", "duel");
@@ -708,7 +710,7 @@ function duelBox(id, d) {
   box.append(el("div", "kick", `Duel, ${fmtLeft(r.to - now())}`), el("div", "big", `You vs ${other}`));
   const vs = el("div", "vs");
   const side = (n, m) => { const x = el("div"); x.append(el("b", "", hrs(m) + " h"), el("span", "muted small", n)); return x; };
-  vs.append(side("You", myMin), el("div", "muted small", duelTag(d)), side(other, theirMin));
+  vs.append(side("You", myMin), el("div", "muted small", duelTag(d, r.to)), side(other, theirMin));
   const tot = myMin + theirMin;
   box.append(vs, bar(tot ? myMin / tot : 0.5, won));
   if (!r.wait && S.active[S.uid]?.startMs < r.from) box.append(el("p", "hint", "Your timer started before this duel, so it doesn't count. Stop it and start a new one."));
@@ -751,7 +753,7 @@ function renderChallenges() {
         b.onclick = () => { S.chStep = k; haptic(4); renderChallenges(); }; return b;
       };
       hero.append(
-        opt("duel", "Duel", blockedFor("duel") || "Most hours until 10 PM wins. Today only.", blockedFor("duel")),
+        opt("duel", "Duel", blockedFor("duel") || R.duelsClosed(S, now()) || `Starts when they accept. Most study in ${R.duelLength(S, now())} wins.`, blockedFor("duel") || R.duelsClosed(S, now())),
         opt("together", "Study together", mates < 2 ? "You need a teammate for this." : blockedFor("together") || "You and your teammates study now. Everyone finishes or everyone loses.", mates < 2 || blockedFor("together")),
         opt("bet", "Bet on yourself", betToday ? "You've already bet today." : blockedFor("bet") || "Set today's goal. Hit it and win your stake.", betToday || blockedFor("bet")));
     } else if (S.chStep === "bet") { renderBet(); hero.append($("bet")); }
@@ -792,7 +794,7 @@ function renderChallenges() {
     const [tid, team] = mine, n = (team.members || []).length;
     const info = c.quests[tid + "@" + startOfWeek(now())];
     const head = el("div", "row"); head.style.justifyContent = "space-between";
-    head.append(el("div", "", `Each of you: ${target} h. All hit it, +${QUEST_PTS} each.`),
+    head.append(el("div", "", `Each of you: ${target} h. All hit it, +${rule().questPts} each.`),
       el("span", "pill " + (info && info.done ? "ok" : ""), info && info.done ? "Done" : fmtLeft(addDays(startOfWeek(now()), 7) - now())));
     const rows = (info ? info.rows : (team.members || []).map(m => ({ uid: m, min: 0, hit: 0 }))).map(r => {
       const w = el("div", "qrow"), top = el("div", "row");
@@ -809,7 +811,7 @@ function renderChallenges() {
     const r = c.duelResults[id];
     if (![d.from, d.to].includes(S.uid) || !r || !r.over) continue;
     const meA = !iAmB(d), won = r.win && (r.win === "A") === meA;
-    rec.push([r.to, `Duel vs ${otherOf(d)}`, duelTag(d), won ? ["ok", `+${r.stake}`] : r.win ? ["bad", `−${r.stake}`] : ["", "Tie"]]);
+    rec.push([r.to, `Duel vs ${otherOf(d)}`, `${fmtStake(d.stake)} stake`, won ? ["ok", `+${r.stake}`] : r.win ? ["bad", `−${r.stake}`] : ["", "Tie"]]);
   }
   for (const [id, b] of Object.entries(c.betResults)) if (b.uid === S.uid && (b.won || b.over))
     rec.push([b.end, `Bet: ${b.hours} h in a day`, new Date(b.createdAtMs).toLocaleDateString(undefined, { timeZone: TZ, weekday: "short", day: "numeric", month: "short" }), b.won ? ["ok", `+${b.win}`] : ["bad", `−${b.stake}`]]);
@@ -919,8 +921,8 @@ function renderHistory() {
   }
   $("history").replaceChildren(...(hist.length ? hist : [el("div", "empty", "No finished rounds yet.")]));
 }
-$("howList").replaceChildren(...RULES.flatMap(([h, l]) => { const u = el("ul", "howlist"); u.append(...l.map(([b, t]) => { const i = el("li"); i.append(el("b", "", b + ": "), t); return i; })); return [el("div", "sec", h), u]; }));
-$("howBtn").onclick = () => { renderHistory(); $("meMain").classList.add("hidden"); $("howPage").classList.remove("hidden"); scrollTo?.(0, 0); revealTab(); };
+const drawHow = () => $("howList").replaceChildren(...guide(S, now()).RULES.flatMap(([h, l]) => { const u = el("ul", "howlist"); u.append(...l.map(([b, t]) => { const i = el("li"); i.append(el("b", "", b + ": "), t); return i; })); return [el("div", "sec", h), u]; }));
+$("howBtn").onclick = () => { drawHow(); renderHistory(); $("meMain").classList.add("hidden"); $("howPage").classList.remove("hidden"); scrollTo?.(0, 0); revealTab(); };
 $("howBack").onclick = () => { $("howPage").classList.add("hidden"); $("meMain").classList.remove("hidden"); };
 $("shopBtn").onclick = () => { renderShop(); $("meMain").classList.add("hidden"); $("shopPage").classList.remove("hidden"); scrollTo?.(0, 0); revealTab(); };
 $("shopBack").onclick = () => { $("shopPage").classList.add("hidden"); $("meMain").classList.remove("hidden"); };
@@ -946,8 +948,8 @@ function renderShop() {
   };
   const need = c => me.coins < c ? `Need ${c - me.coins} more coins` : "";
   $("shopItems").replaceChildren(
-    row("🛡️", "Shield", "Saves your streak for one missed day.", SHIELD_COST, me.shield ? "You already hold one" : need(SHIELD_COST), "shield"),
-    row("🚀", "Booster", "1.25× points on your next session, up to 60 minutes.", BOOSTER_COST, me.booster ? "Waiting for your next session" : me.boughtBoosterThisWeek ? "One a week, back on Sunday" : need(BOOSTER_COST), "booster"));
+    row("🛡️", "Shield", "Saves your streak for one missed day.", rule().shield, me.shield ? "You already hold one" : need(rule().shield), "shield"),
+    row("🚀", "Booster", "1.25× points on your next session, up to 60 minutes.", rule().booster, me.booster ? "Waiting for your next session" : me.boughtBoosterThisWeek ? "One a week, back on Sunday" : need(rule().booster), "booster"));
 }
 
 // Travel, the outline: where you are, what's left, today's flight and your stamps. The globe and booking are on the laptop.
@@ -955,7 +957,7 @@ function renderTrip() {
   const j = journey(S, calc(), S.uid), f = j.current, rows = [], hm = m => { m = Math.ceil(m); const h = Math.floor(m / 60); return h ? `${h}h ${pad(m % 60)}m` : `${m}m`; };
   const row = (a, b, c) => { const r = el("div", "item"), g = el("div", "grow"); g.append(el("div", "", a), el("div", "sub", b)); r.append(g); if (c) r.append(el("div", "val", c)); rows.push(r); return g; };
   const at = S.active[S.uid], live = f && at && at.startMs >= f.from ? Math.max(0, Math.min(MAX_MIN, (now() - Math.max(at.startMs, f.from) - at.pausedMs) / 60000)) : 0, to = f && R.ROUTE[f.city][0], left = f ? f.need - f.a - live : 0;
-  if (f?.duel) row(`Landing duel for ${to}`, "Win it and you land. The result comes at 1 AM.");
+  if (f?.duel) row(`Landing duel for ${to}`, "Win it and you land. The result comes an hour after it ends.");
   else if (f?.there) row(`Above ${to}`, "You've flown the whole way. Win a duel to land.");
   else if (f && left <= 0) row(`Above ${to}`, f.fresh ? "Stop and save, then win a duel to land." : "Stop and save, and you're there.");
   else if (f) row(`Flying to ${to}`, f.fresh ? "Study left, then a duel to land" : "Study left", hm(left));
@@ -969,6 +971,7 @@ function renderTrip() {
   $("trip").replaceChildren(...rows);
 }
 function renderMe() {
+  $("wrapBtn").firstElementChild.textContent = R.filmOpen(S, now()) ? "Last week's wrapped, open now" : "Your week, wrapped: opens on Sunday";
   renderTrip();
   if (document.activeElement !== $("nameInput")) $("nameInput").value = nameOf(S.uid);
   const u = S.users[S.uid] || {}, j = u.onboardedAtMs || u.createdAtMs;
@@ -1000,6 +1003,7 @@ function renderMe() {
   const totMin = Object.values(done).reduce((a, b) => a + b, 0);
   const totTgt = list.reduce((a, k) => a + (Number(targets[k]) || 0), 0);
   $("subjWeek").replaceChildren(head("Total this week", totMin, totTgt, "total", !!run));
+  $("subjWeek").append(...R.cutsOf(S).filter(x => x.uid === S.uid && x.at >= addDays(startOfWeek(now()), -7)).map(x => el("p", "muted small", `The admin took ${x.pts} points off for ${new Date(x.at).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" })}.`)));
   // One group per subject: its week against target, then its sessions.
   const open = $("mySessions")._open || ($("mySessions")._open = new Set());
   const groups = list.map(k => {
@@ -1076,7 +1080,7 @@ function renderTogether() {
     parts.push(el("p", "lead", "Your team starts now and studies the full length. If one person stops early, you all lose the points."));
     const lens = dial(S.tgMin, "minutes together", v => { S.tgMin = v; renderTogether(); }, 15, 180, 15);
     const stake = togetherStake(S.tgMin); parts.push(lens);
-    parts.push(el("p", "lead", `All finish: +${stake} each. One stops: −${stake} each.`), el("p", "muted small", "The points follow the time: 10 an hour, on top of your normal points. Twice a day at most."));
+    parts.push(el("p", "lead", `All finish: +${stake} each. One stops: −${stake} each.`), el("p", "muted small", `The points follow the time: 10 an hour, on top of your normal points. ${R.times(rule().togetherMax)} a day at most.`));
     const go = el("button", "primary", "Invite my team");
     if (!canAfford(stake)) { go.disabled = true; go.textContent = `You need ${stake} pts`; }
     go.onclick = async () => {
@@ -1124,6 +1128,9 @@ $("saveName").onclick = async () => {
 };
 
 const drawSound = () => $("soundBtn").setAttribute("aria-checked", !muted()); drawSound();
+const drawLook = () => document.querySelectorAll("#segLook button").forEach(b => { const on = b.dataset.v === Look.get(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); drawLook(); addEventListener("look", () => { drawLook(); $("lookBtn").setAttribute("aria-label", document.documentElement.dataset.look === "light" ? "Dark look" : "Light look"); });
+$("lookBtn").onclick = () => { Look.set(document.documentElement.dataset.look === "light" ? "dark" : "light"); haptic(6); };
+$("segLook").onclick = e => { const v = e.target.closest("button")?.dataset.v; if (v) { Look.set(v); drawLook(); haptic(6); } };
 $("soundBtn").onclick = () => { setMuted(!muted()); drawSound(); haptic(6); };
 $("hideBtn").onclick = async () => {
   const on = !S.users[S.uid]?.hidden, together = !!liveTogether(); haptic(6);
@@ -1131,14 +1138,19 @@ $("hideBtn").onclick = async () => {
 };
 
 /* ---------- admin ---------- */
+let drawCuts, drawSettings;
 function renderAdmin() {
   if (!S.isAdmin) return;
+  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }, cutN = R.cutsOf(S).filter(x => S.users[x.uid]).length, folk = Object.keys(S.users).length, teamN = Object.keys(S.teams).length;
+  put("cutsNow", cutN ? `Used ${cutN === 1 ? "once" : cutN === 2 ? "twice" : `${cutN} times`}` : "For a timer left on"); put("koNow", `${R.koCounts(S, now()).need} points to get in`); put("questNow", `${questHours()} hours a week each`); put("peopleNow", `${folk} in the group`); put("teamsNow", `${teamN} team${teamN === 1 ? "" : "s"}`);
   if (!S.codeAsked) { S.codeAsked = true; D.getInvite().then(c => { $("inviteCode").value = c; }, e => { S.codeAsked = false; toast(e.message); }); }
   $("seasonNote").textContent = seasonStart() ? `Teams last reset ${new Date(seasonStart()).toLocaleString(undefined, { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.` : "";
   if (document.activeElement !== $("questHours")) $("questHours").value = questHours();
   const ko = R.koCounts(S, now());
   $("koNote").textContent = `Points people need by Sunday 6 PM. With ${ko.need}, ${ko.counts.find(x => x[0] === ko.need)?.[1] ?? 0} would be in so far. Up to 16 can play, any number from 2 works.`;
   $("koPick").replaceChildren(...ko.counts.map(([n, k]) => { const b = el("button", "chip" + (n === ko.need ? " on" : ""), `${n} points, ${k} in`); b.setAttribute("aria-pressed", n === ko.need); b.onclick = async () => { if (await act(D.setKoPoints(n))) toast(`Knockout: ${n} points to get in`); }; return b; }));
+  (drawCuts ||= createCuts({ box: $("cuts"), S, D, calc, now, nameOf, day: ms => new Date(ms).toLocaleString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), ask, act, toast, main: "primary", plain: "" }))();
+  (drawSettings ||= createSettings({ top: $("ruleTop"), box: $("ruleCards"), S, D, now, act, toast, main: "primary", plain: "" }))();
   // New pairs come by themselves every Sunday from 27 December, so there is nothing to set up here any more.
   const auto = now() >= R.WEEK_FROM, teamIds = Object.keys(S.teams); $("resetBtn").parentElement.classList.toggle("hidden", auto); $("addTeam").parentElement.classList.toggle("hidden", auto);
   $("adminTeams").replaceChildren(...(auto ? [el("p", "muted small", "New teams of two every Sunday, by themselves."), ...teamIds.map(id => item(null, S.teams[id].name, ""))] : [...(teamIds.length ? teamIds.map(id => {
@@ -1294,9 +1306,9 @@ function wrappedSlides(D) {
 const WRAP_MS = 6500;
 let WR = null;
 function openWrapped(auto) {
-  const ws = addDays(startOfWeek(now()), -7);
+  const ws = R.filmOpen(S, now()); if (!ws) { if (!auto) toast("Your week opens as a film on Sunday."); return; } // Sundays only (rules.js, filmOpen)
   const D = wrappedData(ws);
-  if (!D.total) { if (!auto) toast("There's nothing from last week yet."); return; }
+  if (!D.total) { if (!auto) toast("Your first one opens on Sunday."); return; }
   store("sc_wrap", ws);
   WR = { D, slides: wrappedSlides(D), i: 0, t: null, left: WRAP_MS, startedAt: 0 };
   const w = $("wrap");
@@ -1454,7 +1466,7 @@ function koMatchView(K) {
       c.append(el("div", "kick", "This week's knockout"), el("div", "big", `${T.leader === S.uid ? "You're" : nameOf(T.leader) + " is"} in front`), el("p", "lead", "The last round is over. The final result comes at 1 AM."));
     } else if (T.champ) {
       c.classList.add("kchamp");
-      c.append(el("div", "kick", "Last knockout"), avatar(T.champ), el("div", "big", `${T.champ === S.uid ? "You" : nameOf(T.champ)} won`), el("p", "lead", `${T.champ === S.uid ? "You get" : "They got"} ${KO_PRIZE} bonus points.`));
+      c.append(el("div", "kick", "Last knockout"), avatar(T.champ), el("div", "big", `${T.champ === S.uid ? "You" : nameOf(T.champ)} won`), el("p", "lead", `${T.champ === S.uid ? "You get" : "They got"} ${rule().koPrize} bonus points.`));
     }
     if (c.children.length) out.push(c);
   }
@@ -1466,7 +1478,7 @@ function masterCard() {
   const cc = calc(), m = R.masterNow(cc); if (!m) return null;
   const c = el("div", "card kq kmaster"), month = new Date(m.key + "-15T12:00:00Z").toLocaleDateString(undefined, { month: "long" }), you = u => u === S.uid ? "You" : nameOf(u), wins = u => { const n = m.board.find(b => b.uid === u).wins; return `${n} ${n === 1 ? "win" : "wins"}`; };
   c.append(el("div", "kick", m.champ ? `${month}'s Master champion` : `${month}'s Master final`), el("div", "big", m.champ ? you(m.champ) : m.a ? `${you(m.a)} against ${you(m.b)}` : `${fmtDay(m.from)}, ${new Date(m.from).toLocaleDateString(undefined, { timeZone: TZ, day: "numeric", month: "long" })}`),
-    el("p", "lead", m.champ ? `+${R.KO_MASTER} points.` : m.a ? now() < m.to ? `${Math.round(m.pa)} to ${Math.round(m.pb)} points. ${fmtLeft(m.to - now())}.` : `${Math.round(m.pa)} to ${Math.round(m.pb)} points. The final result comes at 1 AM.` : `The two people with the most knockout wins this month play one day for +${R.KO_MASTER}.`));
+    el("p", "lead", m.champ ? `+${rule().masterPrize} points.` : m.a ? now() < m.to ? `${Math.round(m.pa)} to ${Math.round(m.pb)} points. ${fmtLeft(m.to - now())}.` : `${Math.round(m.pa)} to ${Math.round(m.pb)} points. The final result comes at 1 AM.` : `The two people with the most knockout wins this month play one day for +${rule().masterPrize}.`));
   if (!m.a) c.append(el("div", "muted small", m.board.length ? "In front now: " + m.board.slice(0, 2).map(b => `${you(b.uid)}, ${wins(b.uid)}`).join("; ") + "." : "Nobody has won one yet this month."));
   return c;
 }
@@ -1527,11 +1539,11 @@ function renderRoom() {
 
 /* ---------- first-time guide ----------
    A few spotlights on where things are. Skippable, and it can be replayed from Me. */
-const GUIDE = TOURS.phone;
+let GUIDE = guide(S, now()).TOURS.phone;
 let G = null;
 function startGuide() {
   if (!$("guide")) return;
-  G = { i: 0 };
+  GUIDE = guide(S, now()).TOURS.phone; G = { i: 0 };
   document.body.classList.add("guiding"); document.body.classList.remove("focusing");
   $("guide").classList.remove("hidden");
   showGuide();

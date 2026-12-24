@@ -19,19 +19,18 @@
 // Anything may be left out.
 
 export const MAX_MIN = 180, DAY = 86400000, HOUR = 3600000;
-export const QUEST_PTS = 30, QUEST_HOURS = 10, PTS_PER_HOUR = 10;
-export const DUEL_STAKES = [5, 10, 15, 20, 25, 30], DUEL_END_HOUR = 22, DUEL_LAST_HOUR = 21, DUEL_MIN = 30;
-export const TOGETHER_MAX = 2, START_WIN = 10 * 60000, GRACE = 5 * 60000;
-export const COIN_MIN = 30, SHIELD_COST = 30, BOOSTER_COST = 50, BOOST_X = 1.25, BOOST_MAX = 60;
+export const QUEST_HOURS = 10, PTS_PER_HOUR = 10;
+export const DUEL_STAKES = [5, 10, 15, 20, 25, 30], DUEL_SAVE_MS = 3600000;
+export const START_WIN = 10 * 60000, GRACE = 5 * 60000;
+export const COIN_MIN = 30, BOOST_X = 1.25, BOOST_MAX = 60;
 export const COMEBACK_X = 1.5, COMEBACK_GAP = 20;
-export const KO_QUALIFY = 150, KO_ENTRY = [150, 125, 100, 75, 50, 25], KO_PRIZE = 20, KO_HOUR = 18, KO_SIZE = 16, KO_MASTER = 50;
+export const KO_QUALIFY = 150, KO_ENTRY = [150, 125, 100, 75, 50, 25], KO_HOUR = 18, KO_SIZE = 16;
 export const SURPRISE_MIN = 45, RIVAL_DAYS = 7;
 export const MEDALS = [["Bronze", 0], ["Silver", 20], ["Gold", 50], ["Platinum", 100], ["Diamond", 200]];
 // Travel: 50 study hours for the ticket to Alexandria, 100 for each city abroad; the first one starts with 2 hours in it.
 // Then study as long as the real flight takes, and win a duel to land. Going back to a city you have been to needs only the flight.
 export const ROUTE = [["Cairo", "CAI", 30.04, 31.24], ["Alexandria", "ALX", 31.2, 29.92], ["Istanbul", "IST", 41.01, 28.98], ["Lisbon", "LIS", 38.72, -9.14], ["Kyoto", "KIX", 35.01, 135.77], ["New York", "JFK", 40.71, -74.01]];
-export const WELCOME_MIN = 120, FLIGHT_PTS = 15, FLIGHT_WAIT_MS = 3 * 3600000, KO_WAIT_MS = 7 * 3600000, BET_WAIT_MS = 3600000; // all three end at 1 AM: after 10 PM, 6 PM and midnight
-export const ticketMin = city => (city === 1 ? 50 : 100) * 60;
+export const WELCOME_MIN = 120, FLIGHT_WAIT_MS = 3 * 3600000, KO_WAIT_MS = 7 * 3600000, BET_WAIT_MS = 3600000; // flights: only for duels from before DUEL_FREE_FROM; the other two end at 1 AM, after 6 PM and midnight
 // What a flight between two cities really takes: half an hour for take-off and landing, the rest at 850 km an hour.
 export const flightMin = (a, b) => 5 * Math.round((30 + km(ROUTE[a], ROUTE[b]) / 850 * 60) / 5);
 // Studying together: what you win or lose is the time, 10 points an hour. Before the fair rules it was a bonus on top of a stake you picked.
@@ -85,8 +84,55 @@ export const FAIR_FROM = cairoMs(2026, 12, 23);
 export const WEEK_FROM = cairoMs(2026, 12, 27);
 // Where the points of a week begin; before that everything counts together.
 const freshFrom = ms => { const w = startOfWeek(ms); return w >= WEEK_FROM ? w : 0; };
-// Study ends at 10 PM, the result is final at 1 AM: a timer still running can be saved, anything saved later no longer counts.
-const settles = (from, to) => from >= FAIR_FROM ? to + FLIGHT_WAIT_MS : to;
+// A duel begins the moment it is accepted. Unless the admin sets other times (ruleAt) that is at any hour, for 24 hours. It never runs into a new week: points and teams change then, so
+// it ends on Saturday at midnight at the latest, and none begins in that last hour. The result is final an hour after the end: a timer still
+// running can be saved, anything saved later no longer counts. Duels accepted before DUEL_FREE_FROM keep the old times: 10 PM, final at 1 AM.
+export const DUEL_FREE_FROM = cairoMs(2026, 12, 24, 12);
+const weekEnd = ms => addDays(startOfWeek(ms), 7);
+// Numbers the admin can change on the Admin page: [normal, lowest, highest, step]. meta/settings.rules holds one line per change:
+// { from, and what changed }. Everything goes by the numbers of the moment it began, so a change never touches what is past or running.
+// t1 to t5: study hours for the ticket to that city. Flight times aren't here: they are the real ones.
+export const SETTINGS = {
+  duelOpen: [0, 0, 23, 1], duelClose: [0, 0, 23, 1], duelHours: [24, 1, 48, 1], duelMin: [30, 5, 180, 5],
+  t1: [50, 1, 500, 1], t2: [100, 1, 500, 1], t3: [100, 1, 500, 1], t4: [100, 1, 500, 1], t5: [100, 1, 500, 1],
+  flightPts: [15, 0, 200, 1],
+  questPts: [30, 0, 200, 1], koPrize: [20, 0, 200, 1], masterPrize: [50, 0, 200, 1], streakMin: [30, 5, 180, 5], togetherMax: [2, 1, 10, 1],
+  shield: [30, 1, 500, 1], booster: [50, 1, 500, 1], filmDays: [1, 1, 7, 1]
+};
+export const NORMAL = Object.freeze(Object.fromEntries(Object.entries(SETTINGS).map(([k, x]) => [k, x[0]])));
+export const settingOk = (k, v) => { const x = SETTINGS[k]; return !!x && Number.isInteger(v) && v >= x[1] && v <= x[2] && v % x[3] === 0; };
+const RULE_LINES = new WeakMap();
+export function ruleAt(data, ms) {
+  const src = data?.meta?.rules; if (!src || typeof src !== "object") return NORMAL;
+  let lines = RULE_LINES.get(src);
+  if (!lines) {
+    let r = NORMAL; lines = Object.values(src).filter(x => x && x.from > 0).sort((a, b) => a.from - b.from)
+      .map(x => ({ from: x.from, r: r = { ...r, ...Object.fromEntries(Object.entries(x).filter(([k, v]) => settingOk(k, v))) } }));
+    RULE_LINES.set(src, lines);
+  }
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].from <= ms) return lines[i].r;
+  return NORMAL;
+}
+export const times = n => n === 1 ? "Once" : n === 2 ? "Twice" : `${n} times`;
+export const hourName = h => h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+export const duelLength = (data, ms) => { const h = ruleAt(data, ms).duelHours; return `${h} hour${h === 1 ? "" : "s"}`; };
+// Why no duel can begin right now, or "".
+export function duelsClosed(data, ms) {
+  if (ms >= weekEnd(ms) - HOUR) return "The week ends at midnight. You can start a new duel after that.";
+  const { duelOpen: open, duelClose: close } = ruleAt(data, ms), h = cairoParts(ms).hour;
+  return open === close || (open < close ? h >= open && h < close : h >= open || h < close) ? "" : `Duels open at ${hourName(open)}.`;
+}
+const duelTimes = (data, from) => {
+  if (from >= DUEL_FREE_FROM) { const to = Math.min(from + ruleAt(data, from).duelHours * HOUR, weekEnd(from)); return { to, final: to + DUEL_SAVE_MS }; }
+  const to = atHour(from, 22); return { to, final: from >= FAIR_FROM ? to + FLIGHT_WAIT_MS : to };
+};
+// An invite can be answered for a day.
+export const duelInvited = (data, d, nowMs) => d.status === "pending" && !!d.createdAtMs && nowMs < d.createdAtMs + DAY && !duelsClosed(data, nowMs);
+
+/* ---------- the weekly film ---------- */
+// The film of the week that ended opens on Sunday at 1 AM, when the last duels and bets are final, and closes again when Sunday is over
+// (or later, if the admin says so). Returns when that week began, or 0 while it is closed.
+export function filmOpen(data, ms) { const ws = startOfWeek(ms); return ms >= atHour(ws, 1) && ms < addDays(ws, ruleAt(data, ms).filmDays) ? addDays(ws, -7) : 0; }
 
 /* ---------- one session ---------- */
 // Pomodoro: flat 10 an hour. Straight session: 10 an hour to 45 min, 12.5 to 90 min, 15 after that.
@@ -156,7 +202,7 @@ const scoreFrom = (data, ms) => { const ws = startOfWeek(ms), s = setup(data, ms
 // Study minutes that fall between two moments. by: sessions saved after it don't count, so a flight's result can't change later.
 // A duel or a flight counts only sessions started after it began: with a session that was already running, a break could carry earlier study into it.
 const before = (s, from) => from >= FAIR_FROM && s.startMs < from;
-const minutesIn = (data, uid, from, to, by = Infinity) => sessionsOf(data, uid).reduce((a, s) =>
+export const minutesIn = (data, uid, from, to, by = Infinity) => sessionsOf(data, uid).reduce((a, s) =>
   a + ((s.savedMs ?? endOf(s)) > by || before(s, from) ? 0 : Math.min(s.minutes, Math.max(0, Math.floor((Math.min(endOf(s), to) - Math.max(s.startMs, from)) / 60000)))), 0);
 
 /* ---------- knockout: Sunday 6 PM, up to 16 people with enough base points, 24-hour rounds ----------
@@ -171,6 +217,8 @@ export function koPoints(data, uid, from, to, nowMs) {
   let p = 0; const fair = to >= FAIR_FROM, by = fair ? to + KO_WAIT_MS : to;
   for (const s of sessionsOf(data, uid)) if (s.startMs >= from && s.startMs < to && s.startMs <= nowMs && !(fair && (s.savedMs ?? endOf(s)) > by))
     p += ptsFor(fair ? { ...s, minutes: Math.min(s.minutes, Math.floor((to - s.startMs) / 60000)) } : s);
+  // A deduction made after the round was final changes nothing in it.
+  for (const x of cutsOf(data)) if (x.uid === uid && x.at >= from && x.at < to && x.made <= Math.min(nowMs, by)) p = Math.max(0, p - x.pts);
   const a = data.active?.[uid];
   if (a && a.startMs >= from && a.startMs < to && nowMs < by)
     p += ptsFor({ minutes: Math.min(MAX_MIN, Math.max(0, (Math.min(nowMs, to) - a.startMs - (a.pausedMs || 0)) / 60000)) });
@@ -291,7 +339,7 @@ function arrival(data, f) {
 // Minutes still missing for the ticket to the next new city. Hours beyond a ticket carry over to the one after it.
 function ticket(data, t, uid, at) {
   const city = t.stamps.length + 1; if (city >= ROUTE.length) return { left: Infinity, need: 0, done: true };
-  return { left: Math.max(0, ticketMin(city) - (minutesIn(data, uid, 0, at) + WELCOME_MIN - t.spent)), need: ticketMin(city) };
+  const need = ruleAt(data, at)["t" + city] * 60; return { left: Math.max(0, need - (minutesIn(data, uid, 0, at) + WELCOME_MIN - t.spent)), need };
 }
 // Where someone is, what they are flying, and how far the next ticket is. seen: the furthest city on the route they have been to.
 export function journey(data, c, uid) {
@@ -304,6 +352,9 @@ export function km(a, b) {
   return Math.round(12742 * Math.asin(Math.sqrt(h)));
 }
 
+// { uid, pts, at: the moment of the study it is about, made: when the admin did it }
+export const cutsOf = data => list(data.meta?.cuts).filter(x => x.uid && x.pts > 0 && x.pts <= 1000 && x.at > 0 && x.made > 0);
+
 /* ---------- everything ---------- */
 export function compute(data, nowMs) {
   const per = {}, ledger = {};
@@ -312,6 +363,9 @@ export function compute(data, nowMs) {
   const add = (uid, at, pts, k) => (ledger[uid] || (ledger[uid] = [])).push({ at, pts, k });
   const bonus = (uid, at, k, pts, why, id) => { P(uid).bonus.push({ k, pts, why, id }); add(uid, at, pts, k); };
   const asc = [...(data.sessions || [])].sort((a, b) => a.startMs - b.startMs);
+  // Points the admin took off for a mistake, like a timer left on. They leave the day of that study, but only count as gone from the moment
+  // they were taken: a bet or duel from before that keeps its stake.
+  for (const x of cutsOf(data)) if (x.made <= nowMs) bonus(x.uid, x.made, dayKey(x.at), -x.pts, "cut", x.id);
 
   /* sessions, shop, comeback */
   const buys = list(data.buys).filter(b => b.atMs).sort((a, b) => a.atMs - b.atMs);
@@ -319,9 +373,9 @@ export function compute(data, nowMs) {
   const W = u => wallet[u] || (wallet[u] = { min: 0, spent: 0, shields: [], boosters: [] });
   // A buy only counts if the coins were there when it was made, so a forged buy does nothing.
   const applyBuy = b => {
-    const w = W(b.uid), c = Math.floor(w.min / COIN_MIN) - w.spent;
-    if (b.item === "shield" && b.cost === SHIELD_COST && c >= SHIELD_COST && !w.shields.some(x => !x.used)) { w.spent += SHIELD_COST; w.shields.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
-    if (b.item === "booster" && b.cost === BOOSTER_COST && c >= BOOSTER_COST && !w.boosters.some(x => !x.used || startOfWeek(x.atMs) === startOfWeek(b.atMs))) { w.spent += BOOSTER_COST; w.boosters.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
+    const w = W(b.uid), c = Math.floor(w.min / COIN_MIN) - w.spent, cost = ruleAt(data, b.atMs);
+    if (b.item === "shield" && b.cost === cost.shield && c >= b.cost && !w.shields.some(x => !x.used)) { w.spent += b.cost; w.shields.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
+    if (b.item === "booster" && b.cost === cost.booster && c >= b.cost && !w.boosters.some(x => !x.used || startOfWeek(x.atMs) === startOfWeek(b.atMs))) { w.spent += b.cost; w.boosters.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
   };
   // Comeback: the last team gets 1.5x while it is more than 20 points behind the team above it.
   const lastBehind = (ms, tid) => {
@@ -342,9 +396,9 @@ export function compute(data, nowMs) {
     }
     if (kind) boosted[s.id] = { kind, extra };
     const d = P(s.uid).days, k = dayKey(s.startMs);
-    const x = d[k] || (d[k] = { min: 0, pts: 0, streak: 0, boost: 0, longAt: 0 });
+    const x = d[k] || (d[k] = { min: 0, pts: 0, streak: 0, boost: 0, longAt: 0, goal: ruleAt(data, startOfDay(s.startMs)).streakMin });
     x.min += s.minutes; x.pts += base + extra;
-    if (x.min >= 30 && !x.longAt) x.longAt = endOf(s);
+    if (x.min >= x.goal && !x.longAt) x.longAt = endOf(s);
     if (kind === "booster") x.boost += extra;
     w.min += s.minutes;
     add(s.uid, endOf(s), base + extra, k);
@@ -360,7 +414,7 @@ export function compute(data, nowMs) {
     const w = W(uid);
     for (const k of Object.keys(per[uid].days).sort()) {
       const x = per[uid].days[k];
-      if (x.min < 30) continue;
+      if (x.min < x.goal) continue;
       let cont = prev && nextDayKey(prev) === k;
       if (!cont && prev && nextDayKey(nextDayKey(prev)) === k) {
         const sh = w.shields.find(y => !y.used && dayKey(y.atMs) <= k);
@@ -393,7 +447,7 @@ export function compute(data, nowMs) {
         });
         const id = tid + "@" + ws + (cut ? "@" + cut : "");
         if (!cut || all) quests[id] = { rows, done: all, failed: !all && nowMs >= we, ws, we };
-        if (all) for (const m of members) if (!given.has(m)) { given.add(m); bonus(m, doneEnd, dayKey(doneAt), QUEST_PTS, "quest", id); }
+        if (all) for (const m of members) if (!given.has(m)) { given.add(m); bonus(m, doneEnd, dayKey(doneAt), ruleAt(data, doneEnd).questPts, "quest", id); }
       }
     }
   }
@@ -403,13 +457,13 @@ export function compute(data, nowMs) {
   if (asc.length) for (let t = koStart(first); t <= nowMs; t = atHour(addDays(t, 7), KO_HOUR)) {
     const k = knockout(data, t, nowMs);
     knockouts[t] = k;
-    if (k.champ) bonus(k.champ, k.final, dayKey(k.end - 1), KO_PRIZE, "knockout", "ko" + t);
+    if (k.champ) bonus(k.champ, k.final, dayKey(k.end - 1), ruleAt(data, t).koPrize, "knockout", "ko" + t);
   }
   const masters = {};
   if (nowMs >= FAIR_FROM) for (let { year, month } = cairoParts(Math.max(first, FAIR_FROM)); cairoMs(year, month, 1) <= nowMs; month === 12 ? (year++, month = 1) : month++) {
     const m = masterFinal(data, knockouts, year, month, nowMs); if (!m) continue;
     masters[m.key] = m;
-    if (m.champ) bonus(m.champ, m.final, dayKey(m.to - 1), KO_MASTER, "master", "master" + m.key);
+    if (m.champ) bonus(m.champ, m.final, dayKey(m.to - 1), ruleAt(data, m.from).masterPrize, "master", "master" + m.key);
   }
 
   /* flights: a booking only says who, where to and when. Ticket, flown hours, the landing duel and the stamp are worked out here, so none
@@ -424,16 +478,16 @@ export function compute(data, nowMs) {
     const t = T[f.uid] ||= { at: 0, spent: 0, free: 0, stamps: [], flights: [], current: null }, at = f.createdAtMs, fresh = f.city === t.stamps.length + 1;
     arrive(t, f.uid, at);
     if (t.current || at < t.free || f.city === t.at || f.city < 0 || f.city > t.stamps.length + 1 || f.city >= ROUTE.length) return;
-    if (fresh) { if (ticket(data, t, f.uid, at).left > 0) return; t.spent += ticketMin(f.city); }
+    if (fresh) { if (ticket(data, t, f.uid, at).left > 0) return; t.spent += ruleAt(data, at)["t" + f.city] * 60; }
     t.current = { ...f, from: at, start: t.at, need: flightMin(t.at, f.city), fresh, a: 0, there: 0, over: false, pts: 0, duel: "" }; t.flights.push(t.current);
   };
   // A new city: fly the hours, stop the timer, then win a duel that begins after that. Losing one costs only the duel.
   const landing = (T, uid, id, pay) => {
     const t = T[uid], r = t?.current, d = duelResults[id]; if (!r?.fresh || !d || d.from < r.from) return; arrive(t, uid, nowMs);
     const other = d.fromUid === uid ? d.toUid : d.fromUid; if (!r.there || r.there > d.from || !studiedLately(data, other, d.from)) return;
-    r.duel = d.over ? "" : id; if (!d.win || (d.win === "A") !== (d.fromUid === uid)) return;
-    if (pay) { paid.add(r.id); bonus(uid, d.final, dayKey(d.from), FLIGHT_PTS, "flight", r.id); }
-    r.pts = paid.has(r.id) ? FLIGHT_PTS : 0; r.rival = other; t.stamps.push({ city: ROUTE[r.city][0], at: d.to, id: r.id }); down(t, r, d.final);
+    const pts = ruleAt(data, r.from).flightPts; r.duel = d.over ? "" : id; if (!d.win || (d.win === "A") !== (d.fromUid === uid)) return;
+    if (pay) { paid.add(r.id); bonus(uid, d.final, dayKey(d.from), pts, "flight", r.id); }
+    r.pts = paid.has(r.id) ? pts : 0; r.rival = other; t.stamps.push({ city: ROUTE[r.city][0], at: d.to, id: r.id }); down(t, r, d.final);
   };
 
   /* duels, study together and bets, in the order their stakes were put up */
@@ -451,14 +505,14 @@ export function compute(data, nowMs) {
   for (const { type, at, x } of staked) {
     if (at > nowMs) continue;
     if (type === "duel") {
-      // Today only, ends 10 PM, none accepted from 9 PM, one at a time.
-      const from = at, to = atHour(from, DUEL_END_HOUR);
-      if (from >= atHour(from, DUEL_LAST_HOUR) || (x.createdAtMs && dayKey(x.createdAtMs) !== dayKey(from))) continue;
+      // One at a time.
+      const from = at, { to, final } = duelTimes(data, from);
+      if (from >= DUEL_FREE_FROM ? duelsClosed(data, from) && duelsClosed(data, from - 60000) : from >= atHour(from, 21) || (x.createdAtMs && dayKey(x.createdAtMs) !== dayKey(from))) continue;
       if (!DUEL_STAKES.includes(x.stake) || x.from === x.to) continue;
       if (Object.values(duelResults).some(r => from < r.to && [r.fromUid, r.toUid].some(u => u === x.from || u === x.to))) continue;
       if (!covers(x.from, x.stake, from) || !covers(x.to, x.stake, from)) continue;
-      const final = settles(from, to), by = final > to ? final : Infinity, a = minutesIn(data, x.from, from, to, by), b = minutesIn(data, x.to, from, to, by);
-      const over = nowMs >= final, win = over && (from < FAIR_FROM || Math.max(a, b) >= DUEL_MIN) ? (a > b ? "A" : b > a ? "B" : null) : null;
+      const by = final > to ? final : Infinity, a = minutesIn(data, x.from, from, to, by), b = minutesIn(data, x.to, from, to, by);
+      const over = nowMs >= final, win = over && (from < FAIR_FROM || Math.max(a, b) >= ruleAt(data, from).duelMin) ? (a > b ? "A" : b > a ? "B" : null) : null;
       duelResults[x.id] = { a, b, from, to, final, wait: nowMs >= to && !over, over, win, fromUid: x.from, toUid: x.to, stake: x.stake };
       for (const u of [x.from, x.to]) holds.push({ uid: u, from, to: final, stake: x.stake });
       if (win) {
@@ -475,7 +529,7 @@ export function compute(data, nowMs) {
       const fair = at >= FAIR_FROM; if (fair ? x.stake !== togetherStake(x.minutes) : ![5, 10, 20].includes(x.stake)) continue;
       const from = at, need = x.minutes, end = from + START_WIN + need * 60000 + GRACE;
       const members = teamsAt(data, from)[x.team]?.members || [];
-      if (fair && members.some(u => togetherWon(togetherResults, u, from) >= TOGETHER_MAX)) continue;
+      if (fair && members.some(u => togetherWon(togetherResults, u, from) >= ruleAt(data, from).togetherMax)) continue;
       const win = fair ? x.stake : togetherBonus(need) + x.stake;
       const paid = new Set(members.filter(u => covers(u, x.stake, from)));
       const inWin = st => st >= from - MAX_MIN * 60000 && st <= from + START_WIN;
@@ -584,8 +638,8 @@ const togetherWon = (results, uid, ms) => Object.values(results).filter(r => r.w
 // ignoreId leaves out the invite being answered.
 export function available(data, uid, nowMs, ignoreId, c = compute(data, nowMs)) {
   const have = pointsAt(c.ledger[uid], nowMs), held = riding(c.holds, uid, nowMs);
-  const sent = [...list(data.duels), ...list(data.together)]
-    .filter(x => x.id !== ignoreId && x.from === uid && x.status === "pending" && x.createdAtMs && dayKey(x.createdAtMs) === dayKey(nowMs))
+  const sent = [...list(data.duels).filter(d => duelInvited(data, d, nowMs)), ...list(data.together).filter(t => t.status === "pending" && t.createdAtMs && dayKey(t.createdAtMs) === dayKey(nowMs))]
+    .filter(x => x.id !== ignoreId && x.from === uid)
     .reduce((a, x) => a + x.stake, 0);
   return have - held - sent;
 }
@@ -594,7 +648,7 @@ export function available(data, uid, nowMs, ignoreId, c = compute(data, nowMs)) 
 const no = reason => [false, reason];
 const YES = [true, ""];
 // Is this duel waiting for an answer or running?
-const openDuel = (c, d, nowMs) => d.kind !== "team" && ((d.status === "pending" && d.createdAtMs && dayKey(d.createdAtMs) === dayKey(nowMs) && nowMs < atHour(nowMs, DUEL_LAST_HOUR))
+const openDuel = (data, c, d, nowMs) => d.kind !== "team" && (duelInvited(data, d, nowMs)
   || (c.duelResults[d.id] && !c.duelResults[d.id].over));
 
 // Sending: canDuel(data, me, them, stake, now). Accepting: pass the invite's id too.
@@ -604,12 +658,12 @@ export const inDuel = (c, uid, nowMs) => Object.values(c.duelResults).some(r => 
 export function canDuel(data, me, other, stake, nowMs, acceptingId) {
   const c = compute(data, nowMs), them = nameOf(data, other);
   const invite = acceptingId ? data.duels?.[acceptingId] : null;
-  if (acceptingId && !(invite && invite.status === "pending" && dayKey(invite.createdAtMs) === dayKey(nowMs))) return no("That invite has expired.");
+  const closed = duelsClosed(data, nowMs); if (closed) return no(closed);
+  if (acceptingId && !(invite && duelInvited(data, invite, nowMs))) return no("That invite has expired.");
   if (me === other) return no("You can't duel yourself.");
   const mine = teamOf(data, me, nowMs), theirs = teamOf(data, other, nowMs);
   if (mine && theirs && mine[0] === theirs[0]) return no(`${them} is your teammate.`);
   if (!DUEL_STAKES.includes(stake)) return no("Pick a stake from 5 to 30 points.");
-  if (nowMs >= atHour(nowMs, DUEL_LAST_HOUR)) return no("No new duels from 9 PM.");
   // A duel begins with a new session on both sides, so study from before it never counts. A hidden timer is not given away here.
   if (data.active?.[me]) return no(`Finish the session you're in first. Then you can ${acceptingId ? "accept" : "start a duel"}.`);
   if (acceptingId && data.active?.[other] && !data.active[other].hidden) return no(`${them} is in a study session. You can accept when it's over.`);
@@ -617,7 +671,7 @@ export function canDuel(data, me, other, stake, nowMs, acceptingId) {
   if (inKnockout(data, other, nowMs)) return no(`${them} is still in the knockout. Pick someone else.`);
   if (inTogether(c, me)) return no("You're studying together with your team. You can duel when that's over.");
   if (inTogether(c, other)) return no(`${them} is studying together with their team. Try again when that's over.`);
-  const others = list(data.duels).filter(d => d.id !== acceptingId && openDuel(c, d, nowMs));
+  const others = list(data.duels).filter(d => d.id !== acceptingId && openDuel(data, c, d, nowMs));
   if (others.some(d => d.from === me || d.to === me)) return no("You've already got a duel going. One at a time.");
   // The person invited may hold several invites, but can only run one.
   if (others.some(d => d.status === "accepted" ? d.from === other || d.to === other : d.from === other)) return no(`${them} already has a duel going.`);
@@ -650,8 +704,8 @@ export function canJoinTogether(data, me, invite, nowMs) {
   if (!(invite.minutes >= 15 && invite.minutes <= MAX_MIN && invite.minutes % 15 === 0)) return no("Pick 15 to 180 minutes.");
   if (invite.stake !== togetherStake(invite.minutes)) return no("That invite has expired.");
   const dueller = team[1].members.find(u => inDuel(c, u, nowMs));
-  if (dueller) return no(`${dueller === me ? "You're" : `${nameOf(data, dueller)} is`} in a duel until 10 PM. You can study together after that.`);
-  if (team[1].members.some(u => togetherWon(c.togetherResults, u, nowMs) >= TOGETHER_MAX)) return no("That's twice today. You can study together again tomorrow.");
+  if (dueller) return no(`${dueller === me ? "You're" : `${nameOf(data, dueller)} is`} in a duel. You can study together when it's over.`);
+  const max = ruleAt(data, nowMs).togetherMax; if (team[1].members.some(u => togetherWon(c.togetherResults, u, nowMs) >= max)) return no(`${times(max)} a day is the most. You can study together again tomorrow.`);
   const busy = list(data.together).some(t => t.id !== invite.id && t.team === team[0]
     && ((t.status === "pending" && dayKey(t.createdAtMs) === dayKey(nowMs)) || (c.togetherResults[t.id] && !c.togetherResults[t.id].over)));
   if (busy) return no("Your team already has a session going.");
@@ -686,7 +740,7 @@ export function medals(data, uid) {
 export const STREAK_MARKS = [3, 7, 14, 30, 50, 100, 150, 200, 300, 365];
 export function achievements(data, c, uid) {
   const out = [], today = dayKey(c.nowMs), days = c.per[uid]?.days[today]?.streak || 0;
-  if (days) { const big = STREAK_MARKS.includes(days); out.push({ why: big ? "streak" : "lamp", id: `${big ? "streak" : "lamp"}:${today}`, days }); }
+  if (days) { const big = STREAK_MARKS.includes(days); out.push({ why: big ? "streak" : "lamp", id: `${big ? "streak" : "lamp"}:${today}`, days, need: ruleAt(data, c.nowMs).streakMin }); }
   for (const m of medals(data, uid)) if (m.tier !== "Bronze") { const i = MEDALS.findIndex(x => x[0] === m.tier); out.push({ why: "medal", id: `medal:${m.subject}:${m.tier}`, subject: m.subject, tier: m.tier, from: MEDALS[i - 1][0], hours: MEDALS[i][1], next: m.next, nextAt: MEDALS[i + 1]?.[1] }); }
   const we = startOfWeek(c.nowMs), ws = addDays(we, -7), mine = totals(c, uid, ws, we).pts;
   if (mine > 0 && Object.keys(c.per).length > 1 && Object.keys(c.per).every(u => totals(c, u, ws, we).pts <= mine)) out.push({ why: "week", id: `week:${dayKey(ws)}`, pts: Math.round(mine) });

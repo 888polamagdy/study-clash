@@ -4,8 +4,8 @@ import * as T from "./three.module.min.js";
 const V = (lat, lon, R = 1) => { const a = lat * Math.PI / 180, o = lon * Math.PI / 180; return new T.Vector3(R * Math.cos(a) * Math.cos(o), R * Math.sin(a), -R * Math.cos(a) * Math.sin(o)); };
 const here = import.meta.url.replace(/[^/]*$/, "");
 const VS = `varying vec3 n,p;varying vec2 u;void main(){u=uv;n=normalize(position);vec4 w=modelMatrix*vec4(position,1.);p=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
-const GROUND = `uniform sampler2D D,N,C;uniform vec3 sun,eye;uniform float drift;varying vec3 n,p;varying vec2 u;
-void main(){vec3 e=normalize(eye-p);float s=dot(n,sun),day=smoothstep(-.12,.22,s);
+const GROUND = `uniform sampler2D D,N,C;uniform vec3 sun,eye;uniform float drift,pale;varying vec3 n,p;varying vec2 u;
+void main(){vec3 e=normalize(eye-p);float s=mix(dot(n,sun),.45+.55*dot(n,e),pale),day=smoothstep(-.12,.22,s);
  vec3 d=texture2D(D,u).rgb;float sea=smoothstep(.02,.10,d.b-d.r)*(1.-smoothstep(.25,.5,d.r));
  d=mix(d,d*vec3(.75,.9,1.05),sea);
  float cl=texture2D(C,u+vec2(drift,0.)).r,sh=texture2D(C,u+vec2(drift,0.)+vec2(.0016,-.0012)*sign(s)).r;
@@ -16,6 +16,7 @@ void main(){vec3 e=normalize(eye-p);float s=dot(n,sun),day=smoothstep(-.12,.22,s
  vec3 ni=texture2D(N,u).rgb*2.6*(1.-cl*.75)+d*vec3(.030,.042,.075);
  float rim=pow(1.-max(dot(n,e),0.),3.2);
  vec3 c=mix(ni,lit+dusk*(cl*.8+.25),day)+vec3(.28,.55,1.)*rim*(.75*smoothstep(-.25,.5,s)+.05);
+ c=mix(c,(d*1.75*(.55+.45*s)+cl*vec3(.42))*(1.-.35*rim),pale); // by day: a globe in a bright room, all of it lit
  gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -29,13 +30,13 @@ export async function createGlobe(host, cities, still) {
   const scene = new T.Scene(), cam = new T.PerspectiveCamera(32, 1, .1, 100), route = new T.Group(); scene.add(route);
   const load = new T.TextureLoader(), tex = (f, c) => load.loadAsync(here + f).then(t => { t.anisotropy = 8; t.wrapS = T.RepeatWrapping; if (c) t.colorSpace = T.SRGBColorSpace; return t; });
   const [D, N, C] = await Promise.all([tex("earth-day.jpg", 1), tex("earth-night.jpg", 1), tex("earth-cloud.jpg")]);
-  const U = { D: { value: D }, N: { value: N }, C: { value: C }, sun: { value: new T.Vector3() }, eye: { value: cam.position }, drift: { value: 0 } };
+  const U = { D: { value: D }, N: { value: N }, C: { value: C }, sun: { value: new T.Vector3() }, eye: { value: cam.position }, drift: { value: 0 }, pale: { value: 0 } };
   scene.add(new T.Mesh(new T.SphereGeometry(1, 128, 96), new T.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: GROUND })));
-  scene.add(new T.Mesh(new T.SphereGeometry(1.045, 96, 64), new T.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: AIR, side: T.BackSide, transparent: true, blending: T.AdditiveBlending, depthWrite: false })));
+  const air = new T.Mesh(new T.SphereGeometry(1.045, 96, 64), new T.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: AIR, side: T.BackSide, transparent: true, blending: T.AdditiveBlending, depthWrite: false })); scene.add(air);
   const n = 1200, a = new Float32Array(n * 3), k = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { const b = Math.pow(Math.random(), 4) * .7 + .1; new T.Vector3().randomDirection().multiplyScalar(40).toArray(a, i * 3); k.set([b, b, b * 1.05], i * 3); }
   const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(a, 3)); g.setAttribute("color", new T.BufferAttribute(k, 3));
-  scene.add(new T.Points(g, new T.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true })));
+  const stars = new T.Points(g, new T.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true })); scene.add(stars);
 
   // Where the sun stands overhead right now
   const sunNow = () => { if (held) return; const d = new Date(), day = (d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5; U.sun.value.copy(V(-23.44 * Math.cos((day + 10) * 2 * Math.PI / 365.25), (12 - d.getUTCHours() - d.getUTCMinutes() / 60) * 15)); };
@@ -46,14 +47,14 @@ export async function createGlobe(host, cities, still) {
   };
   const PLANE = new T.Shape([[0, .034], [.004, .026], [.004, .01], [.032, -.006], [.032, -.011], [.004, -.004], [.003, -.02], [.011, -.027], [.011, -.031], [0, -.028], [-.011, -.031], [-.011, -.027], [-.003, -.02], [-.004, -.004], [-.032, -.011], [-.032, -.006], [-.004, .01], [-.004, .026]].map(x => new T.Vector2(...x)));
   let key = "", spots = [], posed = false;
-  let lat = 34, lon = 14, dist = 4.3, vl = 0, on = false, want = null, grab = null, last = 0, dirty = true, held = false;
+  let lat = 34, lon = 14, dist = 4.3, vl = 0, on = false, want = null, grab = null, last = 0, dirty = true, held = false, pale = false;
   // at: the city you are in; prog: how far you have flown (null when you aren't flying); to: where; seen: the furthest city you know
   function set(at, prog, to = Math.min(at + 1, cities.length - 1), seen = at) {
     const id = [at + ">" + to, seen, prog === null ? "-" : Math.round(prog * 80)].join(":"); if (id === key) return;
     const moved = key.split(":")[0] !== at + ">" + to; key = id; dirty = true;
     route.children.forEach(m => { m.geometry.dispose(); m.material.dispose(); }); route.clear();
     const add = (geo, color, o = 1) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: o < 1, opacity: o, side: T.DoubleSide })); route.add(m); return m; };
-    const tube = (p, R, o) => p.length > 1 && add(new T.TubeGeometry(new T.CatmullRomCurve3(p), 80, R, 6), 0xffd60a, o);
+    const tube = (p, R, o) => { if (p.length < 2) return; const c = new T.CatmullRomCurve3(p); if (pale) add(new T.TubeGeometry(c, 80, R * 2.1, 6), 0x15140f, o < 1 ? o * .8 : 1).renderOrder = 1; const m = add(new T.TubeGeometry(c, 80, R * (pale ? 1.25 : 1), 6), 0xffd60a, pale ? 1 : o); if (pale) { m.material.depthTest = true; m.material.polygonOffset = true; m.material.polygonOffsetFactor = -8; m.material.polygonOffsetUnits = -8; m.renderOrder = 2; } };
     cities.slice(0, -1).forEach((_, i) => {
       if (prog !== null && Math.min(at, to) === i && Math.max(at, to) === i + 1) return;
       const p = arc(i); i < seen ? tube(p, .0024, 1) : tube(p, i === seen ? .0016 : .0012, i === seen ? .6 : .28);
@@ -75,6 +76,8 @@ export async function createGlobe(host, cities, still) {
   el.onpointerup = el.onpointercancel = () => { grab = null; if (still.matches) vl = 0; };
   el.addEventListener("wheel", e => { e.preventDefault(); want = null; dist = Math.max(1.6, Math.min(5.5, dist * Math.exp(e.deltaY * .0008))); dirty = true; }, { passive: false });
   const api = { frames: 0, set, onframe: null,
+    // the light look: a white room instead of space, no stars, no glow of the air
+    day(v) { pale = v; U.pale.value = v ? 1 : 0; scene.background = v ? new T.Color(0xefeeea) : null; stars.visible = air.visible = !v; key = ""; dirty = true; },
     // the opening holds the camera and the sun itself, then puts everything away
     view(a, o, d, sunLon, sunLat) { held = true; want = null; [lat, lon, dist] = [a, o, d]; cam.near = .01; cam.updateProjectionMatrix(); U.sun.value.copy(V(sunLat, sunLon)); dirty = true; },
     // The opening's flight around the world and home. legs: pairs of cities; stops: when each one is reached. The camera flies behind the

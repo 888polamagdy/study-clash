@@ -3,20 +3,20 @@
 .rw-card{width:min(360px,100%);display:grid;justify-items:center;text-align:center}
 .rw h2{font-size:var(--s4);line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:24px 0 0;text-wrap:balance}.rw p{color:var(--t2);font-size:var(--s2);line-height:1.45;margin:8px 0 0;text-wrap:balance}
 .rw .rw-go{margin:32px 0 0;width:100%;height:56px;border:0;border-radius:28px;background:var(--fill2);color:var(--t1);font:600 var(--s2)/1 var(--font);cursor:pointer}.rw .rw-go:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
-.rw-pts{display:flex;align-items:baseline;justify-content:center;font-size:var(--s5);font-weight:600;line-height:1.1;letter-spacing:-.02em;margin-top:24px;color:var(--acc);animation:rwRow .3s var(--at) var(--ease) backwards}.rw-pts small{font-size:var(--s2);letter-spacing:0;color:var(--t2);font-weight:500;margin-left:8px}
+.rw-pts{display:flex;align-items:baseline;justify-content:center;font-size:var(--s5);font-weight:600;line-height:1.1;letter-spacing:-.02em;margin-top:24px;color:var(--acc-t);animation:rwRow .3s var(--at) var(--ease) backwards}.rw-pts small{font-size:var(--s2);letter-spacing:0;color:var(--t2);font-weight:500;margin-left:8px}
 .rw-face{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;font:600 var(--s3)/1 var(--font);color:#000;flex:none}
 /* counter */
 .ct{display:inline-flex;font-variant-numeric:tabular-nums;line-height:1.1}.ct i{font-style:normal;display:block}.ct-d{height:1.1em;overflow:hidden;-webkit-mask:linear-gradient(#0000,#000 14% 86%,#0000);mask:linear-gradient(#0000,#000 14% 86%,#0000)}
 .ct-w{transform:translateY(calc(var(--to)*-1.1em));animation:ctRoll var(--t) var(--at) cubic-bezier(.16,.84,.24,1) backwards}.ct-w i{height:1.1em}@keyframes ctRoll{from{transform:none}}
 /* flap */
 .fl{position:relative;display:inline-grid;min-width:44px;height:32px;perspective:240px;font-weight:600;font-variant-numeric:tabular-nums}.fl i{grid-area:1/1;display:grid;place-items:center;border-radius:6px;background:var(--surface2);font-style:normal;backface-visibility:hidden;box-shadow:inset 0 -1px 0 rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.12)}
-.fl i::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(0,0,0,.7)}.fl-b{color:var(--acc);animation:flB .5s var(--at) cubic-bezier(.4,0,.2,1.3) backwards}.fl .fl-a{transform:rotateX(-180deg);animation:flA .5s var(--at) cubic-bezier(.4,0,.2,1.3) backwards;color:var(--t2)}
+.fl i::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(0,0,0,.7)}.fl-b{color:var(--acc-t);animation:flB .5s var(--at) cubic-bezier(.4,0,.2,1.3) backwards}.fl .fl-a{transform:rotateX(-180deg);animation:flA .5s var(--at) cubic-bezier(.4,0,.2,1.3) backwards;color:var(--t2)}
 @keyframes flA{from{transform:none}to{transform:rotateX(-180deg)}}@keyframes flB{from{transform:rotateX(180deg)}}
 /* passing a friend */
 .psg{margin-top:16px;text-align:left;width:100%;animation:rwRow .4s var(--at) var(--ease) backwards}.ps-h{font-weight:600;margin-bottom:8px}.ps-box{position:relative;height:104px}
 .ps-n{position:absolute;left:0;width:24px;height:52px;display:grid;place-items:center start;font-style:normal;color:var(--t2);font-variant-numeric:tabular-nums}.ps-n.rw-two{top:52px}
 .rw-ps{position:absolute;left:24px;right:0;height:52px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:12px}.rw-ps b{flex:1;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rw-ps span{font-variant-numeric:tabular-nums}.rw-ps .rw-face{width:32px;height:32px;font-size:var(--s1)}
-.rw-ps.rw-me{top:0;background:var(--surface2);z-index:1;animation:psUp .7s calc(var(--at) + 450ms) cubic-bezier(.6,0,.15,1) backwards}.rw-ps.rw-me b,.rw-ps.rw-me span{color:var(--acc);font-weight:600}.rw-ps.rw-them{top:52px;animation:psDown .7s calc(var(--at) + 450ms) cubic-bezier(.6,0,.15,1) backwards}
+.rw-ps.rw-me{top:0;background:var(--surface2);z-index:1;animation:psUp .7s calc(var(--at) + 450ms) cubic-bezier(.6,0,.15,1) backwards}.rw-ps.rw-me b,.rw-ps.rw-me span{color:var(--acc-t);font-weight:600}.rw-ps.rw-them{top:52px;animation:psDown .7s calc(var(--at) + 450ms) cubic-bezier(.6,0,.15,1) backwards}
 @keyframes psUp{from{transform:translateY(52px)}50%{transform:translateY(26px) scale(1.03)}}@keyframes psDown{from{transform:translateY(-52px)}50%{transform:translateY(-26px) scale(.97)}}
 /* rings */
 .rw-ring{position:relative;width:min(56vw,232px);aspect-ratio:1;container-type:inline-size}.rw-ring svg{display:block;width:100%;height:100%;overflow:visible}.rw-ring circle{fill:none;stroke-width:12}.rw-ring-track{stroke:rgba(255,214,10,.14)}
@@ -28,7 +28,7 @@
 /* chips */
 /* two stacks of coins, and the stake going over from one to the other. The coin is flat: a yellow disc with a darker edge */
 .rw-table{display:flex;justify-content:space-between}.rw-duel{position:relative;width:min(344px,100%);container-type:inline-size}.rw-side{display:grid;justify-items:center;gap:8px;width:136px}.rw-side .rw-face{width:64px;height:64px}.rw-side b{font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rw-well{height:168px}
-.rw-sum{display:flex;font-size:var(--s5);font-weight:600;line-height:1.1;letter-spacing:-.02em;color:var(--t2);animation:rwRow .3s var(--at) var(--ease) backwards}.rw-sum.rw-up{color:var(--acc)}
+.rw-sum{display:flex;font-size:var(--s5);font-weight:600;line-height:1.1;letter-spacing:-.02em;color:var(--t2);animation:rwRow .3s var(--at) var(--ease) backwards}.rw-sum.rw-up{color:var(--acc-t)}
 .rw-coins{position:absolute;left:24px;top:104px;width:88px;height:160px}.rw-away .rw-coins{left:auto;right:24px}
 .rw-coin{position:absolute;left:0;bottom:calc(10px + var(--i)*11px);width:88px;height:36px;z-index:var(--i);--dx:calc(100cqw - 136px)}.rw-away .rw-coin{--dx:calc(136px - 100cqw)}.rw-arc{display:block;height:100%}
 .rw-lie{position:absolute;inset:0;border-radius:50%;background:radial-gradient(closest-side,transparent 72%,#b98f00 73%,#b98f00 77%,transparent 78%),var(--acc);box-shadow:0 1px #a87f00,0 2px #a87f00,0 3px #a87f00,0 4px #a87f00,0 5px #a87f00,0 6px #a87f00,0 7px #a87f00,0 8px #a87f00,0 9px #7d5e00}
@@ -83,3 +83,7 @@
 .chain.apart .ch{border-color:var(--fill2);margin-left:8px}.chain.go .ch{animation:chIn .52s cubic-bezier(.5,0,.75,.6) backwards,chBump .5s .52s var(--ease)}.chain.big.go .ch{animation-delay:.26s,.78s}
 @keyframes chIn{from{transform:translateX(calc(var(--k)*var(--s)*1.500)) rotate(calc(var(--k)*70deg));border-color:var(--fill2)}}@keyframes chBump{30%{transform:translateX(calc(var(--k)*-6px));box-shadow:0 0 0 6px rgba(255,214,10,.22)}}
 @media (prefers-reduced-motion:reduce){.lamps *,.chain *{animation:none!important}}
+/* light: the phone only, and never the 3D hall */
+:root[data-look=light] .rw-ring-track{stroke:#15140f}:root[data-look=light] .rw-ko .rw-mine{stroke:var(--acc-t)}:root[data-look=light] .rw-crown svg{stroke:#15140f}:root[data-look=light] .rw-crown{filter:none}:root[data-look=light] .rw-rays{display:none}:root[data-look=light] .rw:not(.rw-film){color:var(--t1)}
+:root[data-look=light] .fl i{box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}:root[data-look=light] .fl i::after{background:rgba(0,0,0,.16)}:root[data-look=light] .ch{box-shadow:0 0 0 1.5px #15140f,inset 0 0 0 1.5px #15140f}:root[data-look=light] .chain.apart .ch{box-shadow:none}
+:root[data-look=light] .lh{display:none}:root[data-look=light] .lit .lf{stroke:#5c4300}

@@ -3,8 +3,8 @@
 import { stamp, INK, GUILL } from "./stamps.js";
 import { play } from "./core/sound.js";
 
-export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nameOf, everyone, mySubjects, teamOf, calc, now, hm, clockTime, dayDate, act, ask, toast, openModal, closeModal, store, still, chime }) {
-  const { ROUTE, FLIGHT_PTS } = R, host = $("globe");
+export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nameOf, everyone, mySubjects, teamOf, calc, now, hm, clockTime, dayDate, act, ask, toast, openModal, closeModal, openLayer, closeLayer, store, still, chime }) {
+  const { ROUTE } = R, host = $("globe");
   let globe = null, starting = null, open = false, arrive = 0;
   const pick = { city: 1, seat: "" };
   const trip = (u = S.uid) => R.journey(S, calc(), u);
@@ -17,7 +17,7 @@ export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nam
   const cityName = i => ROUTE[i][0];
 
   async function startGlobe() {
-    try { const m = await import("./globe/globe.js"); globe = await m.createGlobe(host, ROUTE, still); globe.onframe = labels; host.classList.add("ready"); window.GLOBE = globe; render(); }
+    try { const m = await import("./globe/globe.js"); globe = await m.createGlobe(host, ROUTE, still); globe.day(document.documentElement.dataset.look === "light"); globe.onframe = labels; host.classList.add("ready"); window.GLOBE = globe; render(); }
     catch (e) { console.warn("The globe can't be drawn here:", e.message || e); host.classList.add("flat"); }
   }
   function labels() {
@@ -30,12 +30,12 @@ export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nam
     if (!open) return;
     const j = trip(), f = j.current, next = j.next?.[0];
     if (!$("spots").children.length) paint($("spots"), ROUTE.map((c, i) => html`<span data-i="${i}">${c[0]}</span>`));
-    if (!globe) starting ||= startGlobe(); else { globe.show(true); globe.set(j.at, f ? Math.min(.97, along(f)) : null, f ? f.city : Math.min(j.seen + 1, ROUTE.length - 1), j.seen); }
+    if (!globe) starting ||= startGlobe(); else { globe.show(!S.landing); globe.set(j.at, f ? Math.min(.97, along(f)) : null, f ? f.city : Math.min(j.seen + 1, ROUTE.length - 1), j.seen); }
     let body;
     if (f) {
       const to = cityName(f.city), left = f.need - f.a - live(f), d = f.duel && S.duels[f.duel];
-      const [top, head, more] = d ? ["Landing duel", `You against ${nameOf(d.from === S.uid ? d.to : d.from)}`, `Win it and you land in ${to}. Study counts until 10 PM and the result comes at 1 AM.`]
-        : f.there ? [`Above ${to}`, "Win a duel to land", "You've flown the whole way. The next duel you win brings you down at 1 AM. If you lose one, you stay up here and can try again."]
+      const [top, head, more] = d ? ["Landing duel", `You against ${nameOf(d.from === S.uid ? d.to : d.from)}`, `Win it and you land in ${to}. The result comes an hour after the duel ends.`]
+        : f.there ? [`Above ${to}`, "Win a duel to land", "You've flown the whole way. The next duel you win brings you down. If you lose one, you stay up here and can try again."]
         : left <= 0 ? [`Above ${to}`, "Save your session", f.fresh ? "You've flown the whole way. Stop and save, then win a duel to land." : `Stop and save, and you're in ${to}.`]
         : ["In the air", `Flying to ${to}`, `${hours(left)} of study to go. It can take as many days as you need.${f.fresh ? " Then win a duel to land." : ""}`];
       body = html`<p class="muted">${top}</p><h1>${head}</h1><div class="bar"><i style="width:${Math.max(2, Math.round(along(f) * 100))}%"></i></div>
@@ -60,7 +60,7 @@ export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nam
     const j = trip(); pick.city = Number(to ?? j.seen + 1); pick.seat = mySubjects().includes(S.subject) ? S.subject : mySubjects()[0];
     openModal(`Flight to ${cityName(pick.city)}`, box => {
       const fresh = pick.city > j.seen, [ok, why] = R.canFly(S, S.uid, pick.city, now()), time = hours(R.flightMin(j.at, pick.city));
-      paint(box, html`<h2>${fresh ? "Flight" : "Back"} to ${cityName(pick.city)}</h2><p class="muted">${fresh ? `${time} of study, like the real flight, over as many days as you need. Then win a duel, and you land: the stamp, the room and +${FLIGHT_PTS} points.` : `${time} of study, like the real flight, and no duel. Then its room is yours again.`}</p>
+      paint(box, html`<h2>${fresh ? "Flight" : "Back"} to ${cityName(pick.city)}</h2><p class="muted">${fresh ? `${time} of study, like the real flight, over as many days as you need. Then win a duel, and you land: the stamp, the room and +${R.ruleAt(S, now()).flightPts} points.` : `${time} of study, like the real flight, and no duel. Then its room is yours again.`}</p>
         <h4>Seat</h4><div class="chips left">${mySubjects().map(x => chip("flSeat", x, x, x === pick.seat))}</div>
         <p class="muted small" style="margin-top:16px">You leave now. Until you land, your room shows the plane window.</p><p class="why" role="status">${why}</p>
         <div class="btns"><button class="btn" data-act="close" data-f="close">Not now</button><button class="btn pri" data-act="flGo" data-f="flGo" ${ok ? "" : raw("disabled")}>Print boarding pass</button></div>`);
@@ -112,18 +112,28 @@ export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nam
     openModal("Your passport", box => {
       box.innerHTML = safe(html`<div class="pp"><div class="pp-page">${raw(GUILL)}<div class="pp-h">Passport</div><div class="pp-id">${av(S.uid, 64)}<dl><div><dt>Name</dt><dd>${nameOf(S.uid)}</dd></div><div><dt>Team</dt><dd>${teamOf(S.uid)?.[1].name || "None"}</dd></div><div><dt>Home</dt><dd>Cairo</dd></div><div><dt>Number</dt><dd class="num">${no}</dd></div><div><dt>First flight</dt><dd>${first ? dayDate(first.from) : "Not yet"}</dd></div></dl></div>
         <p class="pp-mrz" aria-hidden="true">${"P<SCL" + nameOf(S.uid).toUpperCase().replace(/[^A-Z]/g, "") + "<".repeat(30)}</p></div>
-        <div class="pp-page">${raw(GUILL)}<div class="pp-h">Arrivals<span>${j.stamps.length} of ${ROUTE.length - 1}</span></div><div class="pp-grid">${ROUTE.slice(1).map((c, i) => { const s = j.stamps[i]; return html`<div>${s ? raw(stamp(c[0], c[1], dayDate(s.at), { cls: fresh === s.id ? "fresh" : "", rot: ((i * 53) % 19) - 9 })) : html`<span>${c[0]}</span>`}</div>`; })}</div></div></div>
-        <div class="btns"><button class="btn" data-act="close" data-f="close">Close</button></div>`);
+        <div class="pp-page">${raw(GUILL)}<div class="pp-h">Arrivals<span>${j.stamps.length} of ${ROUTE.length - 1}</span></div><div class="pp-grid">${ROUTE.slice(1).map((c, i) => { const s = j.stamps[i]; return html`<div>${s ? html`<button class="pp-film" data-act="landingFilm" data-id="${s.id}" data-f="film${i}" aria-label="Watch the landing in ${c[0]} again" title="Watch the landing again">${raw(stamp(c[0], c[1], dayDate(s.at), { cls: fresh === s.id ? "fresh" : "", rot: ((i * 53) % 19) - 9 }))}</button>` : html`<span>${c[0]}</span>`}</div>`; })}</div></div></div>
+        <div class="btns"><button class="btn" data-act="close" data-f="close">Close</button>${j.stamps.length ? html`<button class="btn" data-act="landingFilm" data-id="${j.stamps[j.stamps.length - 1].id}" data-f="again">Watch the landing</button>` : ""}</div>`);
       if (fresh) { setTimeout(() => play.stamp(), still.matches ? 0 : 730); setTimeout(() => play.land(), still.matches ? 400 : 1300); };
-    }, false, "ppbox");
+    }, false, "ppbox"); $("modalBox").querySelector("[data-act=close]").focus({ preventScroll: true }); // not the first stamp: Enter closes
   }
+
+  /* the landing film (landing/player.js): your name, and the hours you had studied when you landed. false: it couldn't be shown */
+  async function film(f) {
+    const root = $("landSheet"); let P; if (!f?.city || root.classList.contains("on")) return false;
+    try { P = await import("./landing/player.js"); } catch { return false; }
+    if (!P.hasFilm(f.city)) return false; S.landing = true; openLayer("landSheet", root.querySelector("button")); globe?.show(false);
+    const ok = await P.play({ root, city: f.city, name: nameOf(S.uid), hours: R.minutesIn(S, S.uid, 0, f.landedAt) / 60, still: still.matches });
+    S.landing = false; closeLayer("landSheet"); if (open) globe?.show(true); return ok;
+  }
+  const stopFilm = () => import("./landing/player.js").then(P => P.stop());
 
   /* landing: told once per flight, when you open Travel */
   function land(j) {
     const f = j.flights[j.flights.length - 1]; if (!f?.over || document.querySelector(".sheet.on")) return;
     const old = seen(); if (old.includes(plain(f.id))) return; store("sc_landed", JSON.stringify([...old, plain(f.id)].slice(-20)));
     if (now() - f.landedAt > 8 * R.DAY) return;
-    if (f.fresh) { passport(f.id); toast(`Landed in ${cityName(f.city)}${f.pts ? `, +${f.pts} points` : ""}`, 5000); }
+    if (f.fresh) film(f).then(() => { passport(f.id); toast(`Landed in ${cityName(f.city)}${f.pts ? `, +${f.pts} points` : ""}`, 5000); });
     else { if (f.city) play.land(); toast(`Welcome back to ${cityName(f.city)}. Its room is open again.`, 5000); }
     if (!f.city) play.cairo();
   }
@@ -132,9 +142,9 @@ export function createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nam
     // while a flight is in the air: how much of it is flown and what is left, for the Focus page
     flying() { const f = trip().current; if (!f || f.there) return null; const left = f.need - f.a - live(f); return { prog: along(f), left, leftTxt: hours(Math.max(0, left)), to: cityName(f.city), fresh: f.fresh }; },
     at: () => trip().at,
-    render, enter() { open = true; arrive = performance.now() + (still.matches ? 0 : 700); }, leave() { open = false; globe?.show(false); },
+    stopFilm, render, look(light) { globe?.day(light); if (open) render(); }, enter() { open = true; arrive = performance.now() + (still.matches ? 0 : 700); }, leave() { open = false; globe?.show(false); },
     acts: {
-      bookFlight: book, flGo: confirm, showPass: pass, passport: () => passport(),
+      bookFlight: book, flGo: confirm, showPass: pass, passport: () => passport(), landingFilm: async id => { const f = trip().flights.find(x => x.id === id); closeModal(); if (!await film(f)) toast("The film couldn't play here. A slow connection or an older computer can cause that."); passport(); },
       flSeat: v => { pick.seat = v; redraw(); },
       cancelFlight: async id => { if (await ask("Turn back? You lose the minutes you've flown and keep the ticket.")) { if (await act(D.cancelFlight(id))) toast(`Back in ${trip().city[0]}`); } }
     }

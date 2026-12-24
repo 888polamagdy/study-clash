@@ -5,8 +5,7 @@ import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, con
   signOut as fbSignOut, deleteUser, EmailAuthProvider, reauthenticateWithCredential, updatePassword
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getFirestore, connectFirestoreEmulator, doc, collection, query, where, onSnapshot, getDoc, getDocsFromServer,
-  setDoc, addDoc, updateDoc, deleteDoc, writeBatch, waitForPendingWrites, serverTimestamp, Timestamp
-} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+  setDoc, addDoc, updateDoc, deleteDoc, deleteField, writeBatch, waitForPendingWrites, serverTimestamp, Timestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { firebaseConfig, LOGIN_DOMAIN } from "../config.js";
 import { MAX_MIN, HOUR, DAY, START_WIN, addDays, atHour, dayKey, startOfWeek, teamsAt, remember, compute } from "./rules.js";
 
@@ -131,7 +130,7 @@ export async function loadAccount(cb, onError = () => {}) {
     }
     if (uid() !== id) return;
     account = a; cb(a);
-  } catch { onError(fail(`Couldn't load Study Clash. ${offline}`)); }
+  } catch { onError(fail(`Couldn't load Study Clash. ${offline} Your saved study is safe.`)); }
 }
 
 /* ---------- finished weeks are read once per device and kept (IndexedDB) ---------- */
@@ -161,7 +160,11 @@ const plainWeek = x => {
   return w;
 };
 
-const KEPT = ["duels", "together", "flights"]; // live for 8 days, then kept on the device
+// Live for this many days, then kept on the device. An invite can only be answered within a day, so it is final after two;
+// a flight can still move out of sight for 7 days (hidesFlight in firestore.rules).
+const LIVE_DAYS = { duels: 2, together: 2, flights: 8 }, KEPT = Object.keys(LIVE_DAYS);
+// Weeks before this one can't change any more. The database takes entries until early Sunday; Monday 6 AM leaves room for a wrong clock.
+const doneBefore = at => weekKey(at - startOfWeek(at) > 30 * HOUR ? at : addDays(startOfWeek(at), -7));
 let unsubs = [], watching = 0, latest = null, startedAt = 0;
 export function stopWatching() { watching++; unsubs.forEach(f => f()); unsubs = []; latest = null; }
 
@@ -175,14 +178,15 @@ export async function watch(cb, onLost = () => {}, loaded) {
   const nextWeek = setInterval(async () => {
     const t = now(); if (switching || weekKey(t) === thisWeek) return;
     switching = true;
-    const h = await history(id, weekKey(addDays(startOfWeek(t), -7)), t).catch(() => null);
+    const h = await history(id, doneBefore(t), t).catch(() => null);
     switching = false;
     if (h && run === watching) watch(cb, onLost, h);
   }, 60000);
   unsubs.push(() => clearInterval(nextWeek));
   const run = watching, id = uid(), at = now(), thisWeek = weekKey(at), lastWeek = weekKey(addDays(startOfWeek(at), -7));
+  const done = loaded ? loaded.before : doneBefore(at), open = [thisWeek, lastWeek].filter(w => w >= done);
   const raw = { users: {}, teams: {}, meta: {}, duels: {}, together: {}, flights: {}, myflights: {}, weeks: {}, mine: {}, others: {}, own: null };
-  const waiting = new Set(["users", "teams", "meta", "duels", "together", "flights", "myflights", "weeks", "mine0", "mine1", "others", "own", "old"]);
+  const waiting = new Set(["users", "teams", "meta", "duels", "together", "flights", "myflights", "weeks", ...open.map(w => "mine" + w), "others", "own", "old"]);
   let old = { weeks: {}, mine: {}, duels: {}, together: {}, flights: {} };
   const send = part => { waiting.delete(part); if (run === watching) { const data = build(raw, old, id, !waiting.size); keepHidden(raw, id); cb(data); } };
   const lost = e => { if (run !== watching) return; if (denied(e)) { stopWatching(); cache.clear(); } onLost(denied(e) ? "removed" : "offline"); };
@@ -195,12 +199,11 @@ export async function watch(cb, onLost = () => {}, loaded) {
   });
   live("users", collection(db, "users"), s => { users(s); noticeSwitch(raw.users[id]); });
   live("teams", collection(db, "teams"), all("teams", d => d.data()));
-  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {} }; });
-  const recent = where("createdAt", ">=", Timestamp.fromMillis(at - 8 * 24 * HOUR));
-  for (const name of KEPT) live(name, query(collection(db, name), recent), all(name, d => challenge(est(d))));
+  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {}, cuts: m.cuts || {}, rules: m.rules || {} }; });
+  for (const name of KEPT) live(name, query(collection(db, name), where("createdAt", ">=", Timestamp.fromMillis(at - LIVE_DAYS[name] * DAY))), all(name, d => challenge(est(d))));
   live("myflights", query(collection(db, "myflights"), where("uid", "==", id)), all("myflights", d => ({ ...challenge(est(d)), hidden: true })));
-  live("weeks", query(collection(db, "weeks"), where("week", "in", [thisWeek, lastWeek])), all("weeks", d => plainWeek(est(d))));
-  [thisWeek, lastWeek].forEach((w, i) => live("mine" + i, ref("mine", `${id}_${w}`), s => { raw.mine[w] = s.data()?.subjects || {}; }));
+  live("weeks", query(collection(db, "weeks"), where("week", "in", open)), all("weeks", d => plainWeek(est(d))));
+  open.forEach(w => live("mine" + w, ref("mine", `${id}_${w}`), s => { raw.mine[w] = s.data()?.subjects || {}; }));
   live("others", query(collection(db, "active"), where("hidden", "==", false)), all("others", est));
   live("own", ref("active", id), s => {
     const x = s.exists() ? est(s) : null, pending = s.metadata.hasPendingWrites;
@@ -213,35 +216,73 @@ export async function watch(cb, onLost = () => {}, loaded) {
     }
   }, { includeMetadataChanges: true });
 
-  (loaded ? Promise.resolve(loaded) : history(id, lastWeek, at)).then(h => { if (run === watching) { old = h; send("old"); } }, lost);
+  (loaded ? Promise.resolve(loaded) : history(id, done, at)).then(h => { if (run !== watching) return; old = h; send("old"); if (account?.isAdmin) pack(id, at).catch(() => {}); }, lost);
 }
 
-// Everything before last week. Only what this device has never seen is read from the database.
+// Everything that is finished. Only what this device has never seen is read from the database.
 // Always from the server: offline, the normal call answers "nothing" and that would be kept for good.
-async function history(id, lastWeek, at) {
-  const key = "history_" + id, h = await cache.get(key) || { weeks: {}, mine: {}, duels: {}, together: {}, before: "", until: 0 };
-  h.flights ||= {};
+const between = (name, from, to) => getDocsFromServer(query(collection(db, name), where("createdAt", ">=", Timestamp.fromMillis(from)), where("createdAt", "<", Timestamp.fromMillis(to))));
+const moved = (name, d) => name === "flights" || d.data().status === "accepted"; // only accepted invites can have moved points
+async function history(id, done, at) {
+  const key = "history_" + id, h = await cache.get(key) || { weeks: {}, mine: {}, duels: {}, together: {}, before: "" };
+  h.flights ||= {}; h.til ||= Object.fromEntries(KEPT.map(n => [n, h.until || 0]));
   let dirty = false;
-  if (h.before < lastWeek) {
-    const newer = h.before ? [where("week", ">=", h.before)] : [];
-    const [w, m] = await Promise.all([getDocsFromServer(query(collection(db, "weeks"), where("week", "<", lastWeek), ...newer)), getDocsFromServer(query(collection(db, "mine"), where("uid", "==", id)))]);
+  if (h.before < done) {
+    // Packed weeks first (one read each), then the separate records of any week that isn't packed yet.
+    const packs = [];
+    (await getDocsFromServer(query(collection(db, "archive"), where("week", ">=", h.before), where("week", "<", done))).catch(e => { if (denied(e)) return []; throw e; })).forEach(d => packs.push(d.data()));
+    packs.sort((a, b) => a.from - b.from);
+    let packed = "";
+    for (const p of packs) {
+      let x; try { x = JSON.parse(p.data); } catch { break; } // a damaged copy: from there on the separate records are read, which are always there
+      if (!x?.weeks || KEPT.some(n => !x[n])) break;
+      packed = p.week;
+      Object.assign(h.weeks, x.weeks);
+      for (const n of KEPT) { Object.assign(h[n], x[n]); if (p.from <= h.til[n]) h.til[n] = Math.max(h.til[n], p.until); }
+    }
+    const rest = packed ? where("week", ">", packed) : where("week", ">=", h.before);
+    const [w, m] = await Promise.all([getDocsFromServer(query(collection(db, "weeks"), where("week", "<", done), rest)), getDocsFromServer(query(collection(db, "mine"), where("uid", "==", id)))]);
     w.forEach(d => h.weeks[d.id] = plainWeek(d.data()));
-    m.forEach(d => { if (d.data().week < lastWeek) h.mine[d.data().week] = d.data().subjects || {}; });
-    h.before = lastWeek; dirty = true;
+    m.forEach(d => { if (d.data().week < done) h.mine[d.data().week] = d.data().subjects || {}; });
+    h.before = done; dirty = true;
   }
-  const until = at - 8 * 24 * HOUR;
-  if (until - h.until > 24 * HOUR) {
-    const range = [where("createdAt", ">=", Timestamp.fromMillis(h.until)), where("createdAt", "<", Timestamp.fromMillis(until))];
-    // Only accepted ones can have moved points.
-    await Promise.all(KEPT.map(async n => (await getDocsFromServer(query(collection(db, n), ...range))).forEach(d => { if (n === "flights" || d.data().status === "accepted") h[n][d.id] = challenge(d.data()); })));
-    h.until = until; dirty = true;
-  }
+  // What the kept copy is still missing up to the live days: more than a day of it is kept, less is only filled in.
+  const out = { ...h };
+  await Promise.all(KEPT.map(async n => {
+    const until = at - LIVE_DAYS[n] * DAY, from = h.til[n], keep = until - from > DAY;
+    if (from >= until) return;
+    const got = {};
+    (await between(n, from, until)).forEach(d => { if (moved(n, d)) got[d.id] = challenge(d.data()); });
+    out[n] = { ...h[n], ...got };
+    if (keep) { h[n] = out[n]; h.til[n] = until; dirty = true; }
+  }));
   if (dirty) await cache.set(key, h);
-  // The kept copy ends up to a day before the live window starts: fill that small gap.
-  const gap = { duels: {}, together: {}, flights: {} };
-  if (h.until < until) await Promise.all(KEPT.map(async n =>
-    (await getDocsFromServer(query(collection(db, n), where("createdAt", ">=", Timestamp.fromMillis(h.until)), where("createdAt", "<", Timestamp.fromMillis(until))))).forEach(d => gap[n][d.id] = challenge(d.data()))));
-  return { ...h, duels: { ...h.duels, ...gap.duels }, together: { ...h.together, ...gap.together }, flights: { ...h.flights, ...gap.flights } };
+  return out;
+}
+
+// Pola's device packs each finished week into one record, so a new phone reads one record a week instead of over a hundred.
+// It is a copy, read fresh from the server: the separate records stay where they are, and nothing is ever removed.
+const weekStart = key => startOfWeek(Date.parse(key + "T12:00:00Z")), PACK_MAX = 900000; // a record can hold 1 MB
+let packing = false;
+async function pack(id, at) {
+  const h = await cache.get("history_" + id), ready = w => at > addDays(weekStart(w), 7) + 9 * DAY; // flights are final by then
+  if (packing || !h) return;
+  const todo = [...new Set(Object.values(h.weeks).map(w => w.week))].filter(w => ready(w) && w > (h.packed || "")).sort();
+  if (!todo.length) return;
+  packing = true;
+  try {
+    let last = null;
+    (await getDocsFromServer(query(collection(db, "archive"), orderBy("week", "desc"), limit(1)))).forEach(d => last = d.data());
+    for (const week of todo.filter(w => !last || w > last.week).slice(0, 10)) {
+      const from = last ? last.until : 0, until = addDays(weekStart(week), 7), x = { weeks: {} };
+      (await getDocsFromServer(query(collection(db, "weeks"), where("week", "==", week)))).forEach(d => x.weeks[d.id] = plainWeek(d.data()));
+      for (const n of KEPT) { x[n] = {}; (await between(n, from, until)).forEach(d => { if (moved(n, d)) x[n][d.id] = challenge(d.data()); }); }
+      const p = { week, from, until, data: JSON.stringify(x) };
+      if (new Blob([p.data]).size > PACK_MAX) return; // the separate records go on being used
+      await setDoc(ref("archive", week), p); last = p;
+    }
+    h.packed = last?.week || ""; await cache.set("history_" + id, h);
+  } finally { packing = false; }
 }
 
 // One stretch of studying pays for one study-together. Without this, a team could accept many at once
@@ -488,6 +529,11 @@ export const deleteTeam = id => {
 };
 export const endTimer = id => adminDo(deleteDoc(ref("active", id)));
 export const setKoPoints = koPoints => adminDo(setDoc(ref("meta", "settings"), { ...before(), koPoints }, { merge: true }));
+// Takes points off someone for one session (rules.js, cutsOf). It adds a line of its own: the session itself is never changed.
+export const cutPoints = (id, pts, at) => adminDo(setDoc(ref("meta", "settings"), { cuts: { ["c" + Math.round(now())]: { uid: id, pts, at, made: Math.round(now()) } } }, { merge: true }));
+// Adds a line with what changed, so everything from before keeps the numbers it began with (rules.js, ruleAt).
+export const setRules = x => { const from = Math.round(now()); return adminDo(setDoc(ref("meta", "settings"), { rules: { ["r" + from]: { ...x, from } } }, { merge: true })); };
+export const undoCut = id => adminDo(updateDoc(ref("meta", "settings"), { ["cuts." + id]: deleteField() }));
 export const setQuestHours = questHours => adminDo(setDoc(ref("meta", "settings"), { ...before(), questHours }, { merge: true }));
 // groups = { teamId or "new…": { name, members } }. reset also restarts team scores from now.
 export function saveTeams(groups, reset) {

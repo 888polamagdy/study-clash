@@ -21,6 +21,11 @@ const LIST = {
   kyoto: { name: "Kyoto", ...pics("kyoto"), cup: CUP, air: 1, bright: .2, idle: .7 },
   newyork: { name: "New York", ...pics("newyork"), cup: CUP, air: 2, sea: [.30, .66], bright: .2, idle: .7 },
 };
+// By day (core/theme.js) every room has its own two pictures with the sun up: the same places, dry, the lamp off until your timer starts.
+// Made by .pm/redesign/scenes/day.py. The beach is a picture then, and its sea moves the way the water of the cities does.
+const byDay = () => document.documentElement.dataset.look === "light";
+const DAYS = { desk: { name: "Sunny desk" }, beach: { glass: "scene/beach-day-sea.webp", film: "", sea: [.24, .682] } };
+const view = k => byDay() ? { ...LIST[k], air: 0, flame: false, idle: 0, ...DAYS[k], off: `scene/${k}-day-off.webp`, on: `scene/${k}-day-on.webp` } : LIST[k];
 const IDLE = .32; // the lamp turned low while nothing runs
 let box, canvas, gl, U, on = false, moving = true, level = IDLE, target = IDLE, from = IDLE, t0 = 0, last = 0, ready = false, imgs = {}, fixed = 7, id = "desk", turn = 0, tex = [], film, begun = false;
 const VERT = "attribute vec2 a;varying vec2 v;void main(){v=a*.5+.5;gl_Position=vec4(a,0.,1.);}";
@@ -65,7 +70,7 @@ function texture(i, img) {
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 // Puts a scene's pictures on the page and in the drawing. A slower, older choice never replaces a newer one.
 async function dress(next) {
-  const s = LIST[next], my = ++turn, none = document.createElement("canvas"); none.width = none.height = 1;
+  const s = view(next), my = ++turn, none = document.createElement("canvas"); none.width = none.height = 1;
   const all = await Promise.all([load(s.off), load(s.on), s.glass ? load(s.glass) : none]); if (my !== turn) return;
   canvas.hidden = !ready || !!s.film; box.style.setProperty("--b", s.bright || 0); roll(s);
   id = next; imgs.off.src = s.off; imgs.on.src = s.on;
@@ -99,8 +104,8 @@ function size() {
 }
 function draw() {
   if (imgs.on) imgs.on.style.opacity = level;
-  if (!ready || LIST[id].film) return;
-  const f = LIST[id].flame ? 1 - level * .07 * (1 + Math.sin(fixed * 7.3) * .5 + Math.sin(fixed * 12.7 + 1) * .3 + Math.sin(fixed * 3.1) * .2) : 1;
+  const s = view(id); if (!ready || s.film) return;
+  const f = s.flame ? 1 - level * .07 * (1 + Math.sin(fixed * 7.3) * .5 + Math.sin(fixed * 12.7 + 1) * .3 + Math.sin(fixed * 3.1) * .2) : 1;
   gl.uniform1f(U.t, fixed); gl.uniform1f(U.lamp, level * f); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 // A real lamp doesn't fade in: it catches, drops, and holds.
@@ -120,13 +125,16 @@ function loop(now) {
 }
 function begin() {
   begun = true;
-  for (const k of ["off", "on"]) imgs[k].src = LIST[id][k];
-  box.style.setProperty("--b", LIST[id].bright || 0); start(); if (LIST[id].film) dress(id).catch(() => {});
+  for (const k of ["off", "on"]) imgs[k].src = view(id)[k];
+  box.style.setProperty("--b", LIST[id].bright || 0); start(); if (view(id).film) dress(id).catch(() => {});
 }
 document.addEventListener("visibilitychange", play);
-still.addEventListener?.("change", () => { if (begun) { roll(LIST[id]); draw(); } }); // the setting can change while the page is open
+let lit = null; // what show() was last asked for
+addEventListener("look", () => { if (begun) dress(id).catch(() => {}); target = aim(lit); level = target; t0 = 0; });
+still.addEventListener?.("change", () => { if (begun) { roll(view(id)); draw(); } }); // the setting can change while the page is open
+const aim = light => light === null ? view(id).idle ?? IDLE : light;
 return {
-  list: Object.entries(LIST).map(([k, s]) => [k, s.name]), get name() { return LIST[id].name; },
+  get list() { return Object.keys(LIST).map(k => [k, view(k).name]); }, get name() { return view(id).name; },
   get id() { return id; },
   pick(next) { if (!LIST[next] || next === id) return; if (begun) return dress(next).catch(() => {}); id = next; },
   mount(el, first) {
@@ -140,7 +148,7 @@ return {
   // visible: is the room on screen; light: 1 lit, 0 off, null low; rain: may it move
   show(visible, light, rain) {
     if (visible && !begun) begin();
-    const next = light === null ? LIST[id].idle || IDLE : light;
+    lit = light; const next = aim(light);
     if (next !== target) { from = level; target = next; t0 = performance.now(); }
     if (moving !== rain || on !== visible) { moving = rain; on = visible; play(); }
   }

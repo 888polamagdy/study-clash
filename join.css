@@ -12,4 +12,5 @@
   .join>*{grid-column:2;width:100%;max-width:416px}.join>.under{text-align:left}
   .join .mark{grid-area:1/1/8/2;place-self:center end;width:min(32vw,56dvh,480px);height:min(32vw,56dvh,480px);max-width:none;margin:0;stroke-width:1.2}.join .mark circle:last-child{r:1.8px}.join h1+p{grid-row:3}.join form{grid-row:4}.join form+.under{grid-row:5}.join .under:last-child{grid-row:6}.join h1{grid-row:2;font-size:var(--s5);line-height:1.05}
 }
+@media (min-width:981px){:root[data-look=light] body:has(.join){background:linear-gradient(90deg,rgba(239,238,234,.55),rgba(239,238,234,.94) 58%),url(scene/desk-day-off.webp) 50%/cover fixed}}
 @media (prefers-reduced-motion:reduce){.join *{animation:none!important}}

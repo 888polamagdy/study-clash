@@ -1,0 +1,91 @@
+/* The laptop by day (core/theme.js sets data-look="light"). The same places with the sun up.
+   At night yellow is light. By day it is a highlighter: it lies behind ink words, never in them. Lists lie on white sheets.
+   Bars are ink with yellow in them. In the air it is a day flight: a pale cabin wall with ink on it. */
+:root[data-look=light]{--sh:252 250 245;--shr:250 248 243;--sht:239 238 234;--box:#fff;--raise:#fff;--over:#2b2921;--plate:#fff;--plate-t:#55534b;--sheet:#fff}
+:root[data-look=light] :is(button,a,input,select):focus-visible{outline-color:var(--ink)}
+:root[data-look=light] select option{color:var(--ink);background:#fff}
+:root[data-look=light] ::selection{background:var(--acc);color:var(--ink)}
+
+/* the highlighter */
+:root[data-look=light] :is(.lr.me b,.rr.me .who b,.leg.here b,.champname,.m .w .num){color:var(--ink);background:var(--acc);border-radius:3px;width:fit-content;max-width:calc(100% + 6px);padding:0 6px;margin-left:-6px}
+:root[data-look=light] :is(.lr.me .rk,.lr.me .pt,.rr.me .pts,.rr.me .rk,.m.me .w,.mpts){color:var(--ink);font-weight:700}
+:root[data-look=light] :is(.friend:hover b,.lr:hover b,button.rr:hover .who b,.pm-i:hover,.plain:hover>b,.gorow .plain:hover>span,.seat:hover b){color:var(--ink);text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:4px;text-underline-offset:3px}
+:root[data-look=light] a{text-decoration-color:var(--acc);text-decoration-thickness:3px;color:var(--ink)}
+:root[data-look=light] :is(#home,#rooms) .chip.on{color:var(--ink);font-weight:600;z-index:0}
+:root[data-look=light] :is(#home,#rooms) .chip.on::after{left:-8px;right:-8px;top:6px;bottom:6px;height:auto;border-radius:3px;z-index:-1}
+
+/* the bar across the top */
+:root[data-look=light] .dock{background:#fff}
+:root[data-look=light] .dk{color:#46443c}:root[data-look=light] .dk:hover,:root[data-look=light] .dk.on{color:var(--ink)}
+:root[data-look=light] .brand circle:first-child{stroke:var(--ink)}:root[data-look=light] .mark circle:first-child{stroke:var(--ink)}
+:root[data-look=light] .dk.news::before{box-shadow:0 0 0 1.5px var(--ink);animation:newsIn .5s var(--ease)}
+@media (min-width:981px){
+  :root[data-look=light] :is(.v-home,.v-rooms,.v-travel) .dock{background:#fff}
+  :root[data-look=light] #dkLine{height:20px;bottom:22px;border-radius:1px;box-shadow:0 0 0 6px var(--acc);z-index:0}
+}
+@media (max-width:980px){:root[data-look=light] .dock{background:rgba(255,255,255,.94);box-shadow:var(--lift)}:root[data-look=light] .dk.on{background:var(--acc)}}
+
+/* buttons and switches */
+:root[data-look=light] .btn.pri:hover{background:#38362d}
+:root[data-look=light] .go{box-shadow:0 1px 2px rgba(30,26,14,.28)}:root[data-look=light] .go:not(:disabled):hover{box-shadow:0 6px 16px -4px rgba(30,26,14,.4)}
+:root[data-look=light] .seg{background:var(--fill)}:root[data-look=light] .seg button.on::after{box-shadow:0 1px 3px rgba(30,26,14,.28)}
+:root[data-look=light] .switch::after{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35)}:root[data-look=light] .switch{background:#8d8a7f}:root[data-look=light] .switch.on{background:var(--live)}
+:root[data-look=light] input:not([type=range]),:root[data-look=light] select{background:#fff;box-shadow:inset 0 0 0 1px rgba(30,26,14,.3)}
+
+/* Focus: your friends and the board are two sheets on the window, the clock is on tracing paper between them */
+:root[data-look=light] body.v-home:not(.noenv) :is(.people,.side,.centre){--t2:#3d3b33}
+:root[data-look=light] #scene .shade{display:none}
+/* tracing paper: the street shows through, the words stay sharp */
+:root[data-look=light] body:not(.noenv,.flying,.immersive) #home .centre{position:relative;z-index:0}
+:root[data-look=light] body:not(.noenv,.flying,.immersive) #home .centre::before{content:"";position:absolute;z-index:-1;inset:var(--pt,16px) -16px -16px;border-radius:16px;background:rgb(var(--sh)/.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:var(--lift)}
+:root[data-look=light] body:not(.noenv) #home :is(.people,.side){background:var(--sheet);border-radius:16px;box-shadow:var(--lift);padding:16px;align-self:start}
+:root[data-look=light] body:not(.noenv) .scenebar .plain{background:var(--sheet);box-shadow:var(--lift);border-radius:20px;padding:0 16px;margin-left:-16px}
+@media (min-width:981px){
+  :root[data-look=light] body:not(.noenv) #home{padding-top:16px}
+  :root[data-look=light] body:not(.noenv) #home .people{margin-left:-16px;max-width:272px}:root[data-look=light] body:not(.noenv) #home .side{margin-right:-16px;max-width:288px}
+  :root[data-look=light] body:not(.noenv,.flying,.clock-low) #home .centre{margin-top:0;padding-top:32px;--pt:0px}
+}
+:root[data-look=light] body.clock-low:not(.noenv,.flying) #home .centre{align-self:end;margin-bottom:16px;padding-top:16px;--pt:0px}
+:root[data-look=light] .line{background:rgba(30,26,14,.24)}:root[data-look=light] .line i{background:var(--ink)}:root[data-look=light] .brk .line i{background:var(--rest)}
+:root[data-look=light] .view.shut img{filter:grayscale(1) brightness(1.1) opacity(.45)}:root[data-look=light] .view.on img{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--acc),0 0 0 6px var(--ink)}
+:root[data-look=light] .ritual{background:rgb(var(--sh)/.9)}
+
+/* Rooms */
+:root[data-look=light] #roomScene{background:#e9e6df}:root[data-look=light] .seat{box-shadow:var(--lift)}
+:root[data-look=light] .seat.me b{color:var(--ink);background:var(--acc);border-radius:3px;padding:0 6px}
+:root[data-look=light] .roomgo p{color:var(--ink)}
+
+/* Travel: the Earth as a globe in a bright room */
+:root[data-look=light] #travelScene{background:var(--bg)}:root[data-look=light] #travelScene::after{display:none}
+:root[data-look=light] :is(.trip,.stops){background:var(--sheet);border-radius:16px;box-shadow:var(--lift);padding:16px}:root[data-look=light] .trip{margin-left:-16px;width:320px}:root[data-look=light] .stops{margin-right:-16px;width:304px}
+:root[data-look=light] #spots span{background:#fff;box-shadow:var(--lift)}
+:root[data-look=light] .leg.ahead>i{box-shadow:inset 0 0 0 2px var(--t3)}:root[data-look=light] .leg:not(.ahead)>i{box-shadow:0 0 0 1.5px var(--ink)}:root[data-look=light] .leg+.leg:not(.ahead)::before{background:var(--ink)}
+:root[data-look=light] :is(.bp,.pp){filter:drop-shadow(0 1px 1px rgba(30,26,14,.3)) drop-shadow(0 16px 24px rgba(30,26,14,.28))}
+:root[data-look=light] .box:is(.passbox,.ppbox) .btns .btn{background:#fff}
+
+/* what opens on top */
+:root[data-look=light] .box:not(.passbox,.ppbox){box-shadow:0 0 0 1px rgba(30,26,14,.08),0 2px 4px rgba(30,26,14,.10),0 24px 48px -12px rgba(30,26,14,.34)}
+:root[data-look=light] .sheet:not(.storysheet,.landsheet){background:rgba(38,34,22,.46)}
+:root[data-look=light] .ghole{box-shadow:0 0 0 3px var(--acc),0 0 0 200vmax rgba(38,34,22,.6)}
+:root[data-look=light] #sweep{background:linear-gradient(90deg,transparent,rgb(239 238 234/.6) 18%,#efeeea 38%,#efeeea 62%,rgb(239 238 234/.6) 82%,transparent)}
+
+/* the pages: every part is a sheet of paper on the desk. The words stay exactly where they are at night */
+:root[data-look=light] .screen{scrollbar-color:rgba(30,26,14,.35) transparent}
+:root[data-look=light] .wrap .card{position:relative;z-index:0;border-top-color:transparent!important}
+:root[data-look=light] .wrap .card::before{content:"";position:absolute;z-index:-1;inset:7px -16px 8px;border-radius:16px;background:var(--sheet);box-shadow:var(--lift)}
+:root[data-look=light] #ranks .card::before{inset:-8px -16px}:root[data-look=light] .podium{margin-bottom:24px}:root[data-look=light] .tier{color:var(--t2)!important}
+:root[data-look=light] :is(.pod,.banner,.komatch){margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px;border-radius:16px;box-shadow:var(--lift)}
+:root[data-look=light] .storytile{width:calc(100% + 32px);margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px;border-radius:16px;box-shadow:var(--lift)}:root[data-look=light] .storytile:hover{background:#fff}
+:root[data-look=light] .st-play{background:var(--acc)}
+:root[data-look=light] .pod .p1{color:var(--ink);background:var(--acc);border-radius:6px;text-align:center;min-width:40px;margin-left:-6px}
+:root[data-look=light] .bar{background:var(--ink);padding:2px}:root[data-look=light] .bar i{border-radius:2px}
+:root[data-look=light] .week i{background:#d9d6cd}:root[data-look=light] .week .t{color:var(--ink);font-weight:600}:root[data-look=light] .week .t i{background:var(--acc);box-shadow:inset 0 0 0 1.5px var(--ink)}
+:root[data-look=light] .days7 span{background:color-mix(in srgb,var(--acc) var(--h),#eceae4)}:root[data-look=light] .dhead .days7 span{background:none}
+:root[data-look=light] .m{background:#f4f2ed}:root[data-look=light] .m.me{box-shadow:inset 0 0 0 1.5px var(--ink)}
+:root[data-look=light] :is(.crown,.crown-t:not(.lock)) svg{overflow:visible;stroke:var(--ink);stroke-width:1.2;stroke-linejoin:round}
+@keyframes litday{from{color:#b9b6ab}}:root[data-look=light] .fresh .pod .h{animation-name:litday}
+
+/* in the air: a day flight, so ink on a pale wall */
+:root[data-look=light] #cabin{background:#d9d5cd}
+@media (prefers-contrast:more){:root[data-look=light]{--t2:#2e2c25;--t3:#3c3a32;--hair:rgba(0,0,0,.4)}}
+:root[data-look=light] body.flying #home .centre{margin-top:calc(var(--fh)*.6 - var(--top) - 16px)} /* the page's 16 px on top come off, so everything fits as in the dark */

@@ -1,8 +1,9 @@
 // The laptop and iPad page: screens only. Points come from core/rules.js, the database from core/data.js.
+import { createCuts, createSettings, duelTimesText } from "./core/admin.js";
 import * as D from "./core/data.js";
 import * as R from "./core/rules.js";
 import { COLORS, CROWN, icon, lamp } from "./core/look.js";
-import { RULES, TOURS } from "./core/guide.js";
+import { guide } from "./core/guide.js";
 import { createWelcome } from "./core/welcome.js";
 import { counter, createRewards, createNews, glow, swing, face, flap, leadChange, overtaken, passing, achieve, light, join, TIER } from "./core/reward.js";
 import { music, muted, play, setCity, setMuted } from "./core/sound.js";
@@ -10,12 +11,13 @@ import { lamps } from "./core/lamps.js";
 import { entrance } from "./core/entrance.js";
 import { createRooms } from "./rooms.js";
 import { createTravel } from "./travel.js";
-const { MAX_MIN, DAY, KO_QUALIFY, KO_PRIZE, KO_HOUR, QUEST_PTS, QUEST_HOURS, PTS_PER_HOUR, START_WIN, SHIELD_COST, BOOSTER_COST,
-  DUEL_STAKES, DUEL_LAST_HOUR, togetherStake, ptsFor, dayKey, startOfWeek, addDays, atHour } = R;
+const { MAX_MIN, DAY, KO_QUALIFY, KO_HOUR, QUEST_HOURS, PTS_PER_HOUR, START_WIN,
+  DUEL_STAKES, togetherStake, ptsFor, dayKey, startOfWeek, addDays, atHour } = R;
 
 /* ---------- small helpers ---------- */
 const $ = id => document.getElementById(id);
 const now = D.now;
+const rule = (ms = now()) => R.ruleAt(S, ms); // the admin's numbers
 const TZ = "Africa/Cairo";
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -135,7 +137,7 @@ function toast(msg, ms = 2800) {
 }
 // Shows the friendly message if something didn't work. Resolves to true when it did.
 const act = p => Promise.resolve(p).then(() => true, e => { toast(e.message); return false; });
-const LAYERS = ["storySheet", "doneSheet", "modal", "confirm", "ritual"];
+const LAYERS = ["landSheet", "storySheet", "doneSheet", "modal", "confirm", "ritual"];
 // Only the top layer can be clicked or reached with Tab.
 function lock() {
   const top = [...LAYERS].reverse().find(id => $(id).classList.contains("on"));
@@ -393,7 +395,7 @@ const freshText = e => e && !still.matches && e.animate([{ opacity: .15 }, { opa
 // Every choice, on any page or in any window, takes on its colour softly and with one quiet touch.
 document.addEventListener("click", e => {
   const b = e.target.closest?.(".chip,.seg button"); if (!b || b.disabled || b.classList.contains("on") || !b.dataset.f) return; const f = CSS.escape(b.dataset.f);
-  setTimeout(() => { const n = document.querySelector(`[data-f="${f}"].on`); if (!n) return; if (!/^(goal|mode):/.test(n.dataset.f)) play.pick(); if (!still.matches) n.animate([{ color: "#a1a1a8", ...(getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" ? {} : { backgroundColor: "rgba(120,120,128,.3)" }) }, {}], { duration: 280, easing: "ease-out" }); });
+  setTimeout(() => { const n = document.querySelector(`[data-f="${f}"].on`); if (!n) return; if (!/^(goal|mode):/.test(n.dataset.f)) play.pick(); if (!still.matches) n.animate([{ color: byDay() ? "#77746a" : "#a1a1a8", ...(getComputedStyle(n).backgroundColor === "rgba(0, 0, 0, 0)" ? {} : { backgroundColor: "rgba(120,120,128,.3)" }) }, {}], { duration: 280, easing: "ease-out" }); });
 }, true);
 
 /* ---------- the timer ---------- */
@@ -437,7 +439,7 @@ const Rooms = createRooms({ $, S, D, html, paint, av, nameOf, crown, isLive, myS
 $("roomGo").onclick = () => Rooms.press();
 for (const t of ["pointermove", "keydown", "wheel"]) addEventListener(t, () => Rooms.stay(), { passive: true });
 
-const Travel = createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nameOf, everyone, mySubjects, teamOf, calc, now, hm, clockTime, dayDate, act, ask, toast, openModal, closeModal, store, still, chime: () => chime() });
+const Travel = createTravel({ $, S, D, R, html, raw, safe, paint, av, chip, nameOf, everyone, mySubjects, teamOf, calc, now, hm, clockTime, dayDate, act, ask, toast, openModal, closeModal, openLayer, closeLayer, store, still, chime: () => chime() });
 S.redrawModal = () => { if (modal) modal.draw($("modalBox")); };
 
 // A 3 second countdown, then the timer starts.
@@ -537,21 +539,23 @@ function openDone({ minutes, mode, subject, startMs, pausedMs, before }) {
 }
 
 // City skyline: one building for every finished session.
+const byDay = () => document.documentElement.dataset.look === "light";
 function citySVG(n, rise) {
+  const sun = byDay(), P = sun ? { cols: ["#d9775b", "#e9dcc0", "#7f9fb5", "#f3c98b", "#a9b89a"], back: "#c3d3db", sky: "#dcebf2", mast: "#4c4a42", roof: "#4c4a42", street: "#8f8b80", w: ["#33566b", "#fffdf6"] } : { cols: ["#3a3a3f", "#2f3340", "#44403a", "#34393a", "#3d3642"], back: "#1a1a1d", sky: "#0c0c0e", mast: "#8e8e96", roof: "#26262a", street: "#1c1c1e", w: ["#ffd60a", "#64d2ff"] };
   const W = 520, H = 150; let x = 6, out = "", back = "", k = 0;
   const seed = v => { const s = Math.sin(v * 12.9898) * 43758.5453; return s - Math.floor(s); };
-  const COLS = ["#3a3a3f", "#2f3340", "#44403a", "#34393a", "#3d3642"];
-  for (let i = 0; i < 26; i++) { const w = 14 + seed(i + 300) * 22, hh = 30 + seed(i + 400) * 60; back += `<rect x="${i * 21}" y="${H - 12 - hh}" width="${w}" height="${hh}" fill="#1a1a1d"/>`; }
+  const COLS = P.cols;
+  for (let i = 0; i < 26; i++) { const w = 14 + seed(i + 300) * 22, hh = 30 + seed(i + 400) * 60; back += `<rect x="${i * 21}" y="${H - 12 - hh}" width="${w}" height="${hh}" fill="${P.back}"/>`; }
   // The newest sessions are shown once the street is full.
   for (k = Math.max(0, n - 26); k < n && x < W - 10; k++) {
     const r = seed(k + 1), w = 12 + Math.round(r * 6), hh = 26 + Math.round(seed(k + 50) * 92), y = H - 12 - hh, col = COLS[k % 5];
     let win = "";
-    for (let yy = y + 6; yy < H - 18; yy += 7) for (let xx = x + 3; xx < x + w - 3; xx += 5) if (seed(xx * 7 + yy) > .45) win += `<rect x="${xx}" y="${yy}" width="2.2" height="3" fill="${seed(xx + yy * 3) > .3 ? "#ffd60a" : "#64d2ff"}" opacity="${.45 + seed(xx * yy) * .5}"/>`;
-    const roof = r > .7 ? `<path d="M${x} ${y} L${x + w / 2} ${y - 9} L${x + w} ${y} Z" fill="${col}"/>` : r > .45 ? `<rect x="${x + w / 2 - 1}" y="${y - 12}" width="2" height="12" fill="#8e8e96"/>` : `<rect x="${x + 2}" y="${y - 3}" width="${w - 4}" height="3" fill="#26262a"/>`;
+    for (let yy = y + 6; yy < H - 18; yy += 7) for (let xx = x + 3; xx < x + w - 3; xx += 5) if (seed(xx * 7 + yy) > .45) win += `<rect x="${xx}" y="${yy}" width="2.2" height="3" fill="${seed(xx + yy * 3) > .3 ? P.w[0] : P.w[1]}" opacity="${sun ? .9 : .45 + seed(xx * yy) * .5}"/>`;
+    const roof = r > .7 ? `<path d="M${x} ${y} L${x + w / 2} ${y - 9} L${x + w} ${y} Z" fill="${col}"/>` : r > .45 ? `<rect x="${x + w / 2 - 1}" y="${y - 12}" width="2" height="12" fill="${P.mast}"/>` : `<rect x="${x + 2}" y="${y - 3}" width="${w - 4}" height="3" fill="${P.roof}"/>`;
     out += `<g class="${rise && k === n - 1 ? "rise" : ""}" style="--i:${k - Math.max(0, n - 26)};transform-origin:${x + w / 2}px ${H - 12}px"><rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="${col}"/>${roof}${win}</g>`;
     x += w + 1 + Math.round(seed(k + 90) * 3);
   }
-  return raw(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="A city with ${Number(n)} buildings"><rect width="${W}" height="${H}" fill="#0c0c0e"/><circle cx="460" cy="34" r="12" fill="#ffffff" opacity=".85"/><circle cx="455" cy="31" r="12" fill="#0c0c0e"/>${back}${out}<rect x="0" y="${H - 12}" width="${W}" height="12" fill="#1c1c1e"/></svg>`);
+  return raw(`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax meet" role="img" aria-label="A city with ${Number(n)} buildings"><rect width="${W}" height="${H}" fill="${P.sky}"/>${sun ? `<circle cx="446" cy="22" r="11" fill="#ffd60a"/>` : `<circle cx="460" cy="34" r="12" fill="#ffffff" opacity=".85"/><circle cx="455" cy="31" r="12" fill="#0c0c0e"/>`}${back}${out}<rect x="0" y="${H - 12}" width="${W}" height="12" fill="${P.street}"/></svg>`);
 }
 
 /* ---------- sound: plays only while the timer runs ---------- */
@@ -664,7 +668,7 @@ function tick() {
   clockTo(S.env && (S.clock === "off" || (!fly && S.clock === "low")), S.env && S.clock === "off");
   $("sceneName").textContent = !S.env ? "Off" : fly ? "Plane window" : Scenes.name;
   openRoom(); Scenes.show(home && !fly && S.env, lamp, S.rain); Cabin.show(home && !!fly, lamp, fly ? fly.prog : 0, S.rain);
-  const wantSound = running && S.sound !== "Off" && navigator.userActivation?.hasBeenActive;
+  const wantSound = running && !S.landing && S.sound !== "Off" && navigator.userActivation?.hasBeenActive;
   if (sndNodes && (!wantSound || sndKind !== S.sound)) sndStop();
   else if (wantSound && !sndNodes) sndStart(S.sound);
 
@@ -722,7 +726,7 @@ function openRoom() {
 }
 function drawPop() {
   const row = (act, on, label) => html`<div class="setrow"><span>${label}</span><button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${label}" data-act="${act}" data-f="${act}"></button></div>`;
-  paint($("scenePop"), html`<h3>Your room</h3>${row("envSw", S.env, "Show a room behind the timer")}${S.env ? html`<div class="views">${Scenes.list.map(([k, n]) => html`<button class="view${k === Scenes.id ? " on" : ""}${locked(k) ? " shut" : ""}" data-act="scene" data-id="${k}" data-f="scene${k}" aria-pressed="${k === Scenes.id}" aria-label="${locked(k) ? `${n}, locked until you ${been(k) ? "fly back" : "land there"}` : n}"><img src="scene/thumb/${k}.webp" alt="" width="88" height="56">${locked(k) ? html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none"/><rect x="6" y="11" width="12" height="8" rx="2"/></svg>` : ""}<span>${n}</span></button>`)}</div>${cityAt() < 5 ? html`<p class="muted small">Locked cities open when you land there in Travel.</p>` : ""}<div class="setrow"><span>Clock</span><div class="seg" role="group" aria-label="Clock">${[["mid", "Middle"], ["low", "Low"], ["off", "Hidden"]].map(([k, l]) => html`<button class="${S.clock === k ? "on" : ""}" data-act="clockAt" data-id="${k}" data-f="clock${k}" aria-pressed="${S.clock === k}">${l}</button>`)}</div></div>${row("rainSw", S.rain, "Moving weather and water")}${row("winSw", S.window, "Plane window during a flight")}` : ""}${row("dimSw", S.dim, "Hide the extras while I focus")}<p class="muted small">Move the mouse to bring them back. The lamp comes on when you start.</p>`);
+  paint($("scenePop"), html`<h3>Your room</h3>${row("envSw", S.env, "Show a room behind the timer")}${S.env ? html`<div class="views">${Scenes.list.map(([k, n]) => html`<button class="view${k === Scenes.id ? " on" : ""}${locked(k) ? " shut" : ""}" data-act="scene" data-id="${k}" data-f="scene${k}" aria-pressed="${k === Scenes.id}" aria-label="${locked(k) ? `${n}, locked until you ${been(k) ? "fly back" : "land there"}` : n}"><img src="scene/thumb/${k}${byDay() ? "-day" : ""}.webp" alt="" width="88" height="56">${locked(k) ? html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none"/><rect x="6" y="11" width="12" height="8" rx="2"/></svg>` : ""}<span>${n}</span></button>`)}</div>${cityAt() < 5 ? html`<p class="muted small">Locked cities open when you land there in Travel.</p>` : ""}<div class="setrow"><span>Clock</span><div class="seg" role="group" aria-label="Clock">${[["mid", "Middle"], ["low", "Low"], ["off", "Hidden"]].map(([k, l]) => html`<button class="${S.clock === k ? "on" : ""}" data-act="clockAt" data-id="${k}" data-f="clock${k}" aria-pressed="${S.clock === k}">${l}</button>`)}</div></div>${row("rainSw", S.rain, "Moving weather and water")}${row("winSw", S.window, "Plane window during a flight")}` : ""}${row("dimSw", S.dim, "Hide the extras while I focus")}<p class="muted small">Move the mouse to bring them back. The lamp comes on when you start.</p>`);
 }
 function closePops() {
   $("profMenu").classList.remove("on"); $("profBtn").setAttribute("aria-expanded", "false");
@@ -733,6 +737,8 @@ function togglePop(pop, btn) {
   if (open) { $(pop).classList.add("on"); $(btn).setAttribute("aria-expanded", "true"); }
 }
 $("profBtn").onclick = () => togglePop("profMenu", "profBtn");
+const isLight = () => document.documentElement.dataset.look === "light", pmLook = () => { $("pmLook").textContent = isLight() ? "Dark look" : "Light look"; }; pmLook(); addEventListener("look", pmLook);
+$("pmLook").onclick = () => { Look.set(isLight() ? "dark" : "light"); play.pick(); };
 $("sceneBtn").onclick = () => togglePop("scenePop", "sceneBtn");
 
 /* ---------- rankings ---------- */
@@ -782,11 +788,11 @@ function openPerson(uid) {
 }
 
 /* ---------- duels ---------- */
-// An invite is for today only, and duels close at 9 PM.
-const openInvite = x => x.status === "pending" && dayKey(x.createdAtMs) === dayKey(now()) && ("team" in x || now() < atHour(now(), DUEL_LAST_HOUR));
+// A duel invite can be answered for a day, a team invite until midnight.
+const openInvite = x => "team" in x ? x.status === "pending" && dayKey(x.createdAtMs) === dayKey(now()) : R.duelInvited(S, x, now());
 function openDuel(them) {
   openModal(`Duel ${nameOf(them)}`, box => {
-    box.innerHTML = safe(html`<div class="person">${av(S.uid, 40)}<span class="dim">vs</span>${av(them, 40)}<div><h2>Duel ${nameOf(them)}</h2><div class="muted small">Today only, most hours until 10 PM wins</div></div></div>
+    box.innerHTML = safe(html`<div class="person">${av(S.uid, 40)}<span class="dim">vs</span>${av(them, 40)}<div><h2>Duel ${nameOf(them)}</h2><div class="muted small">Starts when they accept, for ${R.duelLength(S, now())}. Most study wins.</div></div></div>
       <label class="setrow" for="stk"><span class="muted">Stake from each of you</span><b class="num" id="stv"></b></label>
       <input type="range" id="stk" min="${DUEL_STAKES[0]}" max="${DUEL_STAKES[DUEL_STAKES.length - 1]}" step="5" value="${S.stake}">
       <p class="muted small" id="duelNote"></p><p class="why" id="duelWhy" role="status"></p>
@@ -818,19 +824,19 @@ function duelCard() {
     tag = a > b ? "You lead" : b > a ? `${nameOf(other)} leads` : "Level"; tagCls = a >= b ? "t-go" : "t-or";
     body = html`<div class="vs duo">${av(me)}<span><b class="num">${hm(a)}</b><small>You</small></span><span><b class="num">${hm(b)}</b><small>${nameOf(other)}</small></span>${av(other)}</div>
       <div class="bar"><i style="width:${a + b ? a / (a + b) * 100 : 50}%"></i></div>
-      <p class="muted small">${d.stake} points each, the winner takes both. ${r.wait ? "" : `You need at least ${R.DUEL_MIN} minutes to win. `}${r.wait ? "Study time is over. The final result comes at 1 AM, so timers still running can be saved." : `Ends at 10 PM, ${fmtLeft(r.to - t)}. Save your session by 1 AM.`}</p>${!r.wait && S.active[me]?.startMs < r.from ? html`<p class="why">Your timer started before this duel, so it doesn't count. Stop it and start a new one.</p>` : ""}`;
+      <p class="muted small">${d.stake} points each, the winner takes both. ${r.wait ? "" : `You need at least ${rule(r.from).duelMin} minutes to win. `}${r.wait ? "Study time is over. The final result comes at " + clockTime(r.final) + ", so timers still running can be saved." : `Ends ${when(r.to, { weekday: "long", hour: "numeric", minute: "2-digit" })}, ${fmtLeft(r.to - t)}. Save your last session within an hour after that.`}</p>${!r.wait && S.active[me]?.startMs < r.from ? html`<p class="why">Your timer started before this duel, so it doesn't count. Stop it and start a new one.</p>` : ""}`;
   } else if (sent) {
     const [id, d] = sent; tag = "Waiting";
     body = html`<p class="lead">Waiting for ${nameOf(d.to)} to accept. ${d.stake} points each.</p><button class="btn" data-act="withdrawDuel" data-id="${id}" data-f="withdraw">Withdraw</button>`;
   } else {
     const team = teamOf(me)?.[1].members || [];
     const others = everyone().filter(u => u !== me && !team.includes(u) && !R.inKnockout(S, u, t));
-    const closed = R.inKnockout(S, me, t) ? "You're still in the knockout. You can duel again when you're out or it ends." : t >= atHour(t, DUEL_LAST_HOUR) ? "No new duels from 9 PM." : "";
-    body = closed ? html`<p class="lead">${closed}</p>` : others.length ? html`<p class="lead">Challenge someone for today</p><div class="chips left people${others.length > 16 ? " many" : ""}">${others.map(u => html`<button class="chip person-chip" data-act="duel" data-id="${u}" data-f="duel:${u}">${av(u, 24)}${nameOf(u)}</button>`)}</div><p class="muted small">One duel at a time. Not teammates, and not the same person twice in a row.</p>` : html`<p class="lead">Nobody to duel yet.</p>`;
+    const closed = R.inKnockout(S, me, t) ? "You're still in the knockout. You can duel again when you're out or it ends." : R.duelsClosed(S, t);
+    body = closed ? html`<p class="lead">${closed}</p>` : others.length ? html`<p class="lead">Challenge someone</p><div class="chips left people${others.length > 16 ? " many" : ""}">${others.map(u => html`<button class="chip person-chip" data-act="duel" data-id="${u}" data-f="duel:${u}">${av(u, 24)}${nameOf(u)}</button>`)}</div><p class="muted small">${duelTimesText(S, t)} One at a time. Not teammates, and not the same person twice in a row.</p>` : html`<p class="lead">Nobody to duel yet.</p>`;
   }
-  return html`<h3>Duel today<span class="tag ${tagCls}">${tag}</span></h3>${invites.map(([id, d]) => {
+  return html`<h3>Duel<span class="tag ${tagCls}">${tag}</span></h3>${invites.map(([id, d]) => {
     const [ok, why] = R.canDuel(S, me, d.from, d.stake, t, id);
-    return html`<div class="invite">${av(d.from, 32)}<span class="grow"><b>${nameOf(d.from)} challenged you</b><small>${d.stake} points each, until 10 PM</small>${ok ? "" : html`<small class="why">${why}</small>`}</span><button class="btn" data-act="declineDuel" data-id="${id}" data-f="no:${id}">Decline</button><button class="btn pri" data-act="acceptDuel" data-id="${id}" data-f="yes:${id}" ${ok ? "" : raw("disabled")}>Accept</button></div>`;
+    return html`<div class="invite">${av(d.from, 32)}<span class="grow"><b>${nameOf(d.from)} challenged you</b><small>${d.stake} points each, for ${R.duelLength(S, t)}</small>${ok ? "" : html`<small class="why">${why}</small>`}</span><button class="btn" data-act="declineDuel" data-id="${id}" data-f="no:${id}">Decline</button><button class="btn pri" data-act="acceptDuel" data-id="${id}" data-f="yes:${id}" ${ok ? "" : raw("disabled")}>Accept</button></div>`;
   })}${body}`;
 }
 
@@ -841,7 +847,7 @@ function questCard() {
   const [tid, t] = team, members = t.members || [], info = calc().quests[tid + "@" + startOfWeek(now())];
   const rows = info ? info.rows : members.map(u => ({ uid: u, min: 0, hit: 0 }));
   return html`<h3>Team quest<span class="tag ${info?.done ? "t-go" : ""}">${info?.done ? "Done" : fmtLeft(addDays(startOfWeek(now()), 7) - now())}</span></h3>
-    ${members.length < 2 ? html`<p class="lead">Quests need at least 2 teammates.</p>` : html`<p class="muted small">${t.name}: each of you ${target} h this week. All hit it, +${QUEST_PTS} each. One misses, nobody gets it.</p>
+    ${members.length < 2 ? html`<p class="lead">Quests need at least 2 teammates.</p>` : html`<p class="muted small">${t.name}: each of you ${target} h this week. All hit it, +${rule().questPts} each. One misses, nobody gets it.</p>
     <div class="scroll">${rows.map(r => html`<div class="qrow"><div class="setrow"><span>${nameOf(r.uid)}${r.uid === S.uid ? " (you)" : ""}</span><span class="num muted">${hrs(r.min)} of ${target} h</span></div><div class="bar"><i style="width:${clamp(r.min / (target * 60)) * 100}%"></i></div></div>`)}</div>`}`;
 }
 const hoursTxt = h => h % 1 ? (Math.floor(h) ? Math.floor(h) + "½" : "½") : String(h);
@@ -890,7 +896,7 @@ function togetherCard() {
   const stake = togetherStake(S.tgMin), [ok, why] = togetherOk({ minutes: S.tgMin, stake });
   return html`${title()}<p class="muted small">Your team starts now and studies the full length. If one person stops early, you all lose the points.</p>
     ${stepper("tgMin", S.tgMin, "minutes together")}<div class="stakes"><span><b class="num ok">+${stake}</b><small>each if you all finish</small></span><span><b class="num why">−${stake}</b><small>each if one stops</small></span></div>
-    <p class="muted small">The points follow the time: 10 an hour, on top of your normal points. Twice a day at most.</p>
+    <p class="muted small">The points follow the time: 10 an hour, on top of your normal points. ${R.times(rule().togetherMax)} a day at most.</p>
     <button class="btn pri" data-act="inviteTeam" data-f="inviteTeam" ${ok ? "" : raw("disabled")}>Invite my team</button>${ok ? "" : html`<p class="why">${why}</p>`}${hidden}${lastLine}`;
 }
 async function joinTogether(id) {
@@ -936,14 +942,14 @@ function renderKnockout() {
       <p class="muted small">${a === b ? "Level." : a > b ? `You lead by ${gap}.` : `${nameOf(op)} leads by ${gap}.`} The round ends on ${when(mine.to, { weekday: "long" })} at ${clockTime(mine.to)}. No duels until you're out or it ends.</p></div>`;
   } else if (running) top = say(`Knockout live: ${roundName(r, k.rounds.length)}.`, !(S.uid in k.seed) ? "You didn't qualify this week. You can follow the bracket below." : lost ? "You're out this week. Your points still count everywhere else." : "You go straight through this round, because you came in with some of the most points.");
   else if (waits) top = say(`${k.leader === S.uid ? "You're" : `${nameOf(k.leader)} is`} in front.`, "The last round is over. The final result comes at 1 AM.");
-  else if (k.champ) top = say(`${k.champ === S.uid ? "You" : nameOf(k.champ)} won this week's knockout.`, `+${KO_PRIZE} points. The next one starts on Sunday at 6 PM.`);
+  else if (k.champ) top = say(`${k.champ === S.uid ? "You" : nameOf(k.champ)} won this week's knockout.`, `+${rule().koPrize} points. The next one starts on Sunday at 6 PM.`);
   // On its day the Master final comes first.
   const M = R.masterNow(calc()), final = M?.a && t >= M.from && t < M.final;
   paint($("koLive"), html`${final ? html`<div class="komatch">${masterCard(u => u === S.uid ? "You" : nameOf(u), t)}</div>` : ""}${top}`);
   const who = u => u === null ? "Straight through" : u === undefined ? "To be decided" : u === S.uid ? "You" : nameOf(u);
   paint($("koTitle"), html`Bracket${k.rounds.length ? html` <span class="muted small">${when(k.start, { weekday: "long", month: "short", day: "numeric" })}, rounds of 24 hours</span>` : ""}`);
   paint($("bracket"), !k.rounds.length ? html`<p class="muted">There was no knockout this week. Everyone with ${need} points in the week before Sunday 6 PM gets a place, up to 16 people.</p>` : html`<div class="br" style="--r:${k.rounds.length}">${k.rounds.map((ms, i) => html`<div class="bcol"><div class="dim small">${roundName(i, k.rounds.length)}</div>${ms.map(m => html`<div class="m${m.a === S.uid || m.b === S.uid ? " me" : ""}">${[[m.a, m.pa], [m.b, m.pb]].map(([u, p]) => html`<div class="${m.win === undefined ? "" : m.win === u ? "w" : "l"}"><span>${who(u)}</span><span class="num">${u && !m.bye && t >= m.from ? Math.round(p) : ""}</span></div>`)}</div>`)}</div>`)}
-    <div class="bcol champ"><div class="dim small">Champion</div><div class="champname">${k.champ ? who(k.champ) : waits ? `${who(k.leader)}, final at 1 AM` : "To be decided"}</div><div class="muted small">+${KO_PRIZE} points</div></div></div>`);
+    <div class="bcol champ"><div class="dim small">Champion</div><div class="champname">${k.champ ? who(k.champ) : waits ? `${who(k.leader)}, final at 1 AM` : "To be decided"}</div><div class="muted small">+${rule().koPrize} points</div></div></div>`);
   paint($("koMaster"), final ? "" : masterCard(who, t));
 }
 // The month's two best knockout players meet once.
@@ -951,7 +957,7 @@ function masterCard(who, t) {
   const c = calc(), m = R.masterNow(c), last = R.lastMaster(c); if (!m) return "";
   const month = when(Date.parse(m.key + "-15T12:00:00Z"), { month: "long" }), w = n => `${n} ${n === 1 ? "win" : "wins"}`, live = m.a && t < m.to, [x, y] = m.a ? [m.a, m.b] : m.board.map(b => b.uid), of = u => m.board.find(b => b.uid === u);
   const side = (u, p) => html`<div class="mside">${u ? av(u, 40) : html`<i class="mnone"></i>`}<b>${u ? who(u) : "Open place"}</b><span class="muted small">${u ? w(of(u).wins) : "no wins yet"}</span>${m.a ? html`<span class="num mpts">${Math.round(p)}</span>` : ""}</div>`;
-  return html`<div class="master"><div class="mtext"><h3>${m.champ ? `${month}'s Master champion` : `${month}'s Master final`}</h3><p class="muted small">${m.champ ? `${who(m.champ)} won, +${R.KO_MASTER} points.` : live ? `Live now. Most study points by ${when(m.to, { weekday: "long" })} 6 PM wins, +${R.KO_MASTER}.` : m.a ? "Time is up. The final result comes at 1 AM." : `${when(m.from, { weekday: "long", day: "numeric", month: "long" })}, 6 PM. The two people with the most knockout wins this month, one day, +${R.KO_MASTER} points.`}</p>${last && last !== m ? html`<p class="muted small">Champion now: <b>${who(last.champ)}</b></p>` : ""}</div>${side(x, m.pa)}<span class="dim">vs</span>${side(y, m.pb)}</div>`;
+  return html`<div class="master"><div class="mtext"><h3>${m.champ ? `${month}'s Master champion` : `${month}'s Master final`}</h3><p class="muted small">${m.champ ? `${who(m.champ)} won, +${rule().masterPrize} points.` : live ? `Live now. Most study points by ${when(m.to, { weekday: "long" })} 6 PM wins, +${rule().masterPrize}.` : m.a ? "Time is up. The final result comes at 1 AM." : `${when(m.from, { weekday: "long", day: "numeric", month: "long" })}, 6 PM. The two people with the most knockout wins this month, one day, +${rule().masterPrize} points.`}</p>${last && last !== m ? html`<p class="muted small">Champion now: <b>${who(last.champ)}</b></p>` : ""}</div>${side(x, m.pa)}<span class="dim">vs</span>${side(y, m.pb)}</div>`;
 }
 function renderChallenges() {
   paint($("koBanner"), koReminder());
@@ -964,7 +970,7 @@ function renderChallenges() {
 
 function openRules() {
   openModal("How it works", box => {
-    box.innerHTML = safe(html`<div class="setrow"><h2>How it works</h2><button class="btn" data-act="opening">Play the opening</button><button class="btn" data-act="guide">Show me around</button><button class="btn" data-act="close">Close</button></div>${RULES.map(([h, l]) => html`<h4>${h}</h4><ul>${l.map(([b, t]) => html`<li><b>${b}:</b> ${t}</li>`)}</ul>`)}`);
+    box.innerHTML = safe(html`<div class="setrow"><h2>How it works</h2><button class="btn" data-act="opening">Play the opening</button><button class="btn" data-act="guide">Show me around</button><button class="btn" data-act="close">Close</button></div>${guide(S, now()).RULES.map(([h, l]) => html`<h4>${h}</h4><ul>${l.map(([b, t]) => html`<li><b>${b}:</b> ${t}</li>`)}</ul>`)}`);
   }, false, "rules");
 }
 
@@ -980,10 +986,10 @@ function openEntrance(next) {
 }
 
 /* ---------- the guide: one light on each thing, from page to page ---------- */
-const TOUR = TOURS.desktop;
+let TOUR = guide(S, now()).TOURS.desktop; // the words are filled in again when the tour starts
 let G = null;
 function startGuide() {
-  G = { i: 0, step: 1 }; $("app").inert = true; $("guide").classList.add("on"); showGuide();
+  TOUR = guide(S, now()).TOURS.desktop; G = { i: 0, step: 1 }; $("app").inert = true; $("guide").classList.add("on"); showGuide();
 }
 async function showGuide() {
   const g = $("guide"), at = G, s = TOUR[G.i], turn = G.turn = {}, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -1022,18 +1028,19 @@ function crownWeeks() {
   }
   return out;
 }
-// Every Sunday the week that ended becomes a film, for everyone, and it stays until the next one. This week can be watched as it grows.
-function story(back = 0) { const s = R.weeklyStory(S, calc(), S.uid, addDays(startOfWeek(now()), -7 * back)); return s.group.min > 0 ? s : null; }
+// Every Sunday the week that ended becomes a film, for everyone, and it can be watched that day only (rules.js, filmOpen).
+const filmWeek = () => R.filmOpen(S, now());
+function story() { const w = filmWeek(), s = w && R.weeklyStory(S, calc(), S.uid, w); return s && s.group.min > 0 ? s : null; }
 const seenFilm = () => `sc_film_${S.uid}`;
 function renderMe() {
   const c = calc(), me = S.uid, ws = startOfWeek(now()), [from, to] = range("week"), week = totals(me, from, to), last = totals(me, addDays(ws, -7), ws);
   const order = everyone().map(u => ({ u, pts: totals(u, from, to).pts })).sort((a, b) => b.pts - a.pts), rank = order.findIndex(x => x.u === me), ahead = order[rank - 1];
   const diff = (week.min - last.min) / 60, streak = R.currentStreak(c, me), sh = R.shop(c, me), list = mine();
-  const done7 = story(1), grows = story(), ready = done7 && store(seenFilm()) !== dayKey(done7.weekStart);
-  $("storyTitle").textContent = ready ? "Your film of last week is ready" : done7 ? "Last week as a film" : "Your week as a film";
-  $("storySub").textContent = done7 ? `${dayDate(done7.weekStart)} to ${dayDate(addDays(done7.weekStart, 6))}. A new one every Sunday.` : grows ? "It grows as you study. The finished film comes on Sunday." : "Nothing to tell yet. Finish a session first.";
-  $("storyTile").disabled = !done7 && !grows; $("storyNow").hidden = !done7 || !grows;
-  paint($("meStats"), [["This week", `${hrs(week.min)} h`, `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} h on last week`], ["Points", Math.round(week.pts), week.pts ? `Rank ${rank + 1} of ${order.length}${rank ? `, ${Math.ceil(ahead.pts - week.pts)} behind ${nameOf(ahead.u)}` : ""}` : "Study to get on the board"], ["Streak", html`<span class="strk">${streak} day${streak === 1 ? "" : "s"}${raw(lamps(cityAt(), streak))}</span>`, sh.shield ? "Shield ready if you miss a day" : "Study 30 minutes a day to keep it"]]
+  const done7 = story(), ready = done7 && store(seenFilm()) !== dayKey(done7.weekStart);
+  $("storyTitle").textContent = ready ? "Your film of last week is ready" : done7 ? "Last week as a film" : "Your week is becoming a film";
+  $("storySub").textContent = done7 ? `${dayDate(done7.weekStart)} to ${dayDate(addDays(done7.weekStart, 6))}. ${rule().filmDays === 1 ? "Only today" : `Until ${when(addDays(startOfWeek(now()), rule().filmDays) - 1, { weekday: "long" })} night`}.` : `It opens on Sunday${rule().filmDays === 1 ? ", for that day only" : ""}.`;
+  $("storyTile").disabled = !done7;
+  paint($("meStats"), [["This week", `${hrs(week.min)} h`, `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} h on last week`], ["Points", Math.round(week.pts), week.pts ? `Rank ${rank + 1} of ${order.length}${rank ? `, ${Math.ceil(ahead.pts - week.pts)} behind ${nameOf(ahead.u)}` : ""}` : "Study to get on the board"], ["Streak", html`<span class="strk">${streak} day${streak === 1 ? "" : "s"}${raw(lamps(cityAt(), streak))}</span>`, sh.shield ? "Shield ready if you miss a day" : `Study ${rule().streakMin} minutes a day to keep it`]]
     .map(([l, v, s]) => html`<div class="card"><div class="muted small">${l}</div><div class="num stat">${v}</div><div class="muted small">${s}</div></div>`));
 
   const a = S.active[me], liveMin = a ? studied(a) / 60000 : 0, today = dayKey(now());
@@ -1058,13 +1065,14 @@ function renderMe() {
   $("coins").textContent = `${sh.coins} coins`;
   const won = crownWeeks();
   paint($("coll"), html`<div class="tiles">${won.slice(-6).map(w => html`<div class="crown-t"><i>${CROWN_SVG}</i><small>${dayDate(w)}</small></div>`)}<div class="crown-t lock"><i>${CROWN_SVG}</i><small>Win a week</small></div></div>`);
-  paint($("sessLog"), list.length ? list.slice(0, 6).map(s => html`<div class="sess"><span>${s.subject}</span><span class="num muted">${s.minutes} min</span><span class="num">+${ptsFor(s).toFixed(1)}</span><span class="muted small w">${dayKey(s.startMs) === today ? "Today" : dayDate(s.startMs)} ${clockTime(s.startMs)}</span></div>`) : html`<p class="muted">No sessions yet.</p>`);
+  const cuts = R.cutsOf(S).filter(x => x.uid === me && x.at >= addDays(ws, -7)).sort((x, y) => y.made - x.made).slice(0, 3);
+  paint($("sessLog"), html`${cuts.map(x => html`<div class="sess"><span>Taken off by the admin</span><span></span><span class="num">−${x.pts.toFixed(1)}</span><span class="muted small w">for ${dayKey(x.at) === today ? "today" : dayDate(x.at)}</span></div>`)}${list.length ? list.slice(0, 6).map(s => html`<div class="sess"><span>${s.subject}</span><span class="num muted">${s.minutes} min</span><span class="num">+${ptsFor(s).toFixed(1)}</span><span class="muted small w">${dayKey(s.startMs) === today ? "Today" : dayDate(s.startMs)} ${clockTime(s.startMs)}</span></div>`) : html`<p class="muted">No sessions yet.</p>`}`);
 }
 
 /* ---------- weekly story: the film itself is story.js, loaded when someone presses Play ---------- */
 const hourOf = ms => Number(when(ms, { hour: "numeric", hourCycle: "h23" }));
-function storyData(back) {
-  const w = story(back); if (!w) return null;
+function storyData() {
+  const w = story(); if (!w) return null;
   const c = calc(), me = S.uid, ws = w.weekStart, we = addDays(ws, 7), running = we > now(), trip = R.journey(S, c, me), days = [0, 1, 2, 3, 4, 5, 6].map(k => addDays(ws, k)), subjects = {}, clock = Array(24).fill(0);
   const upto = running ? days.filter(d => d <= now()).length : 7, mineMin = w.me?.min || 0;
   for (const x of S.sessions) if (x.startMs >= ws && x.startMs < we) {
@@ -1077,8 +1085,8 @@ function storyData(back) {
     points: own?.pts || 0, rank: own?.rank || 1, of: people.length, people, group: w.group };
 }
 let film = null, filmAsked = 0;
-async function openStory(back) {
-  const data = storyData(back); if (!data) return; if (back) { store(seenFilm(), dayKey(addDays(startOfWeek(now()), -7))); renderMe(); }
+async function openStory() {
+  const data = storyData(); if (!data) return; store(seenFilm(), dayKey(filmWeek())); renderMe();
   const ask = ++filmAsked; openLayer("storySheet", $("pauseS")); if (document.activeElement !== $("pauseS")) $("nextS").focus();
   try {
     if (!film) { const { createStory } = await import("./story.js"); film ||= window.STORY = createStory({ root: $("storySheet"), still, onClose: closeStory }); }
@@ -1086,7 +1094,7 @@ async function openStory(back) {
   } catch (e) { console.warn("The story can't start:", e.message || e); closeStory(); toast("The story couldn't load. Check your connection and try again."); }
 }
 const closeStory = () => { filmAsked++; film?.close(); closeLayer("storySheet"); };
-$("storyTile").onclick = () => openStory(story(1) ? 1 : 0); $("storyNow").onclick = () => openStory(0); $("closeS").onclick = closeStory;
+$("storyTile").onclick = openStory; $("closeS").onclick = closeStory;
 $("prevS").onclick = () => film?.step(-1); $("nextS").onclick = () => film?.step(1);
 
 /* ---------- shop ---------- */
@@ -1095,12 +1103,12 @@ function openShop() {
     const me = R.shop(calc(), S.uid), need = c => me.coins < c ? `Need ${c - me.coins} more coins` : "";
     const row = (item, name, what, cost, block) => html`<div class="invite"><span class="grow"><b>${name}</b><small>${what}</small>${block ? html`<small class="why">${block}</small>` : ""}</span><button class="btn" data-act="buy" data-id="${item}" data-f="buy:${item}" ${block ? raw("disabled") : ""}>${cost} coins</button></div>`;
     paint(box, html`<div class="setrow"><h2>Shop</h2><button class="btn" data-act="close" data-f="close">Close</button></div><div class="num huge">${me.coins} <span class="muted">coins</span></div>
-      ${row("shield", "Shield", "Saves your streak for one missed day.", SHIELD_COST, me.shield ? "You already hold one" : need(SHIELD_COST))}
-      ${row("booster", "Booster", "1.25× points on your next session, up to 60 minutes.", BOOSTER_COST, me.booster ? "Waiting for your next session" : me.boughtBoosterThisWeek ? "One a week, back on Sunday" : need(BOOSTER_COST))}`);
+      ${row("shield", "Shield", "Saves your streak for one missed day.", rule().shield, me.shield ? "You already hold one" : need(rule().shield))}
+      ${row("booster", "Booster", "1.25× points on your next session, up to 60 minutes.", rule().booster, me.booster ? "Waiting for your next session" : me.boughtBoosterThisWeek ? "One a week, back on Sunday" : need(rule().booster))}`);
   }, true);
 }
 async function buy(item) {
-  const cost = item === "shield" ? SHIELD_COST : BOOSTER_COST, have = R.shop(calc(), S.uid).coins;
+  const cost = item === "shield" ? rule().shield : rule().booster, have = R.shop(calc(), S.uid).coins;
   if (!(await ask(`Buy a ${item} for ${cost} coins? You'll have ${have - cost} left.`))) return;
   if (!(await act(D.buyItem(item, cost)))) return;
   S.calc = null; render(); play.buy();
@@ -1112,7 +1120,7 @@ function openWelcome(me) {
   const w = $("welcome"); w.hidden = false; $("app").inert = true;
   createWelcome(w, {
     first: true, name: me.name && me.name !== S.username ? me.name : "", placeholder: nameOf(S.uid), color: colorOf(S.uid), subjects: me.subjects, targets: me.targets, goal: me.goal || S.goal || 45, fade: true,
-    room: { off: "scene/desk-off.webp", on: "scene/desk-on.webp" },
+    room: byDay() ? { off: "scene/desk-day-off.webp", on: "scene/desk-day-on.webp" } : { off: "scene/desk-off.webp", on: "scene/desk-on.webp" },
     friends: everyone().filter(u => u !== S.uid).map(u => ({ name: nameOf(u), color: colorOf(u) })),
     save: async data => { await D.saveProfile(data, true); S.goal = data.goal; store("sc_goal", data.goal); },
     land: () => { go("home"); render(); return $("clock"); },
@@ -1131,6 +1139,7 @@ function openSettings(first) {
       <p class="why" id="setErr" role="alert"></p><button class="btn pri wide" type="submit">${first ? "Save and start" : "Save"}</button></form>
       <div class="setrow ruled"><span>Hide my subject and live timer</span><button type="button" class="switch${u.hidden ? " on" : ""}" id="hideSw" role="switch" aria-checked="${!!u.hidden}" aria-label="Hide my subject and live timer"></button></div>
       <div class="setrow"><span>Sound effects</span><button type="button" class="switch${muted() ? "" : " on"}" id="sndSw" role="switch" aria-checked="${!muted()}" aria-label="Sound effects"></button></div>
+      <div class="setrow"><span id="lookL">Look</span><div class="seg" id="segLook" role="group" aria-labelledby="lookL">${["dark", "light", "auto"].map(v => html`<button type="button" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`)}</div></div>
       <form id="passForm" class="ruled"><h3>Change password</h3><input autocomplete="username" class="vh" tabindex="-1" aria-hidden="true" readonly value="${S.username}">
       <label for="curPass">Current password</label><input id="curPass" type="password" autocomplete="current-password" required>
       <label for="newPass">New password, 10 characters or more</label><input id="newPass" type="password" autocomplete="new-password" minlength="10" required>
@@ -1164,6 +1173,8 @@ function openSettings(first) {
       if (await act(D.saveProfile({ name, subjects: picked, targets }, first))) { closeModal(); toast("Saved"); if (first) startGuide(); }
     };
     $("sndSw").onclick = () => { setMuted(!muted()); $("sndSw").classList.toggle("on", !muted()); $("sndSw").setAttribute("aria-checked", !muted()); };
+    const drawLook = () => $("segLook").querySelectorAll("button").forEach(b => { const on = b.dataset.v === Look.get(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }); drawLook();
+    $("segLook").onclick = e => { const v = e.target.closest("button")?.dataset.v; if (v) { Look.set(v); drawLook(); play.pick(); } };
     $("hideSw").onclick = async () => {
       const on = !$("hideSw").classList.contains("on"), together = !!liveTogether();
       if (await act(D.setHidden(on, together))) { $("hideSw").classList.toggle("on", on); $("hideSw").setAttribute("aria-checked", on); toast(on ? together ? "Hidden. You're studying together, so your team can't see you now. “Show my timer to everyone” on the timer screen takes that back." : "Hidden. Friends see your points and hours, not your live timer or subjects." : "Friends can see your live timer and subjects again.", 4000); }
@@ -1177,14 +1188,19 @@ function openSettings(first) {
 }
 
 /* ---------- admin ---------- */
+let drawCuts, drawSettings;
 function renderAdmin() {
   if (!S.isAdmin) return;
+  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }, cutN = R.cutsOf(S).filter(x => S.users[x.uid]).length, folk = Object.keys(S.users).length, teamN = Object.keys(S.teams).length;
+  put("cutsNow", cutN ? `Used ${cutN === 1 ? "once" : cutN === 2 ? "twice" : `${cutN} times`}` : "For a timer left on"); put("koNow", `${R.koCounts(S, now()).need} points to get in`); put("questNow", `${questHours()} hours a week each`); put("peopleNow", `${folk} in the group`); put("teamsNow", `${teamN} team${teamN === 1 ? "" : "s"}`);
   if (!S.codeAsked) { S.codeAsked = true; D.getInvite().then(c => { $("inviteCode").value = c; }, e => { S.codeAsked = false; toast(e.message); }); }
   $("seasonNote").textContent = seasonStart() ? `Teams last reset ${when(seasonStart(), { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. Team scores count from then.` : "Puts everyone into new pairs and starts team scores again from today.";
   if (document.activeElement !== $("questHours")) $("questHours").value = questHours();
   const ko = R.koCounts(S, now());
   $("koNote").textContent = `Points people need by ${when(ko.next, { weekday: "long" })} 6 PM. With ${ko.need}, ${ko.counts.find(x => x[0] === ko.need)?.[1] ?? 0} would be in so far. Up to 16 can play, and any number from 2 works.`;
   paint($("koPick"), ko.counts.map(([n, k]) => html`<button class="chip${n === ko.need ? " on" : ""}" aria-pressed="${n === ko.need}" data-act="koPoints" data-id="${n}" data-f="ko${n}">${n} points<small>${k} in</small></button>`));
+  (drawCuts ||= createCuts({ box: $("cuts"), S, D, calc, now, nameOf, day: ms => when(ms, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), ask, act, toast }))();
+  (drawSettings ||= createSettings({ top: $("ruleTop"), box: $("ruleCards"), S, D, now, act, toast }))();
   const auto = now() >= R.WEEK_FROM, ids = Object.keys(S.teams); $("teamForm").hidden = $("shuffleCard").hidden = auto;
   paint($("adminTeams"), auto ? html`<p class="muted small">New teams of two every Sunday, by themselves. Someone who joins in the middle of a week is paired with the next one who does.</p>${ids.map(id => html`<div class="invite"><span class="grow"><b>${S.teams[id].name}</b></span></div>`)}` : ids.length ? ids.map(id => { const t = S.teams[id]; return html`<div class="invite"><span class="grow"><b>${t.name}</b><small>${(t.members || []).map(nameOf).join(", ") || "No players"}</small></span><button class="btn" data-act="rename" data-id="${id}" data-f="ren:${id}">Rename</button><button class="btn" data-act="delTeam" data-id="${id}" data-f="del:${id}">Delete</button></div>`; }) : html`<p class="muted">No teams yet.</p>`);
   paint($("adminUsers"), everyone().map(u => html`<div class="invite">${av(u, 32)}<span class="grow"><b>${nameOf(u)}</b><small>@${S.users[u].username}</small></span>
@@ -1354,7 +1370,7 @@ addEventListener("keydown", e => {
   const open = id => $(id).classList.contains("on");
   if (e.key === "Escape") {
     if (open("ritual")) cancelRitual(); else if (open("confirm")) answerConfirm?.(null); else if (open("modal")) closeModal();
-    else if (open("doneSheet")) closeLayer("doneSheet"); else if (open("storySheet")) closeStory();
+    else if (open("doneSheet")) closeLayer("doneSheet"); else if (open("storySheet")) closeStory(); else if (open("landSheet")) Travel.stopFilm();
     else if (document.body.classList.contains("immersive")) immersive(false);
     else if (open("scenePop")) { closePops(); $("sceneBtn").focus(); } else if (open("profMenu")) { closePops(); $("profBtn").focus(); }
     return;
@@ -1372,4 +1388,5 @@ addEventListener("keydown", e => {
 
 addEventListener("resize", () => { if (S.ready) render(); });
 Scenes.mount($("scene"), CITY_ROOM[store("sc_scene")] ? "desk" : store("sc_scene")); Cabin.mount($("cabin"));
+addEventListener("look", e => { Travel.look(e.detail === "light"); if (S.ready) { render(); drawPop(); } });
 drawPop();

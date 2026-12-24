@@ -36,14 +36,14 @@
 .wl .wl-lead{color:var(--t2);font-size:var(--s2);line-height:1.45;margin:8px auto 24px;max-width:340px;text-wrap:balance}
 .wl-in{animation:wlIn .6s var(--ease) both;animation-delay:calc(var(--n)*70ms + 60ms)}.back .wl-in{animation-delay:calc(var(--n)*40ms)}
 .wl .wl-input{width:100%;height:56px;margin:0;padding:0 16px;border:0;border-radius:12px;background:var(--fill);color:var(--t1);font:500 var(--s3)/1 var(--font);text-align:center}.wl .wl-input::placeholder{color:var(--t3)}.wl .wl-input:focus{outline:none;box-shadow:inset 0 0 0 2px var(--t1)}
-.wl-tags{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.wl .wl-tag{padding:0 16px;border-radius:22px;background:var(--fill);font-weight:500;transition:background-color .25s,color .25s,transform .2s var(--ease)}.wl .wl-tag[aria-pressed=true]{background:var(--t1);color:#000}
+.wl-tags{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}.wl .wl-tag{padding:0 16px;border-radius:22px;background:var(--fill);font-weight:500;transition:background-color .25s,color .25s,transform .2s var(--ease)}.wl .wl-tag[aria-pressed=true]{background:var(--t1);color:var(--on-t1)}
 .wl-add{display:flex;gap:8px;margin-top:16px}.wl-add .wl-input{height:48px;font-size:var(--s2);text-align:left}.wl .wl-plain{padding:0 24px;border-radius:12px;background:var(--fill)}
 .wl-day{display:flex;align-items:center;justify-content:center;gap:16px;color:var(--t2);font-variant-numeric:tabular-nums}.wl-day span{min-width:176px}
 .wl .wl-round{width:44px;padding:0;border-radius:50%;background:var(--fill);font-size:var(--s3);font-weight:400}
 .wl-row{display:flex;align-items:center;padding:8px 0;border-top:1px solid var(--hair);text-align:left}.wl-row:first-child{border:0}.wl-row span{flex:1;min-width:0;overflow-wrap:anywhere}.wl-row b{width:56px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
-.wl-goals{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wl .wl-goal{display:grid;gap:4px;padding:16px;border-radius:12px;background:var(--fill);text-align:left;transition:background-color .25s,color .25s}.wl-goal small{font-size:var(--s1);font-weight:400;color:var(--t2);transition:color .25s}.wl .wl-goal[aria-pressed=true]{background:var(--t1);color:#000}.wl-goal[aria-pressed=true] small{color:#48484c}
+.wl-goals{display:grid;grid-template-columns:1fr 1fr;gap:8px}.wl .wl-goal{display:grid;gap:4px;padding:16px;border-radius:12px;background:var(--fill);text-align:left;transition:background-color .25s,color .25s}.wl-goal small{font-size:var(--s1);font-weight:400;color:var(--t2);transition:color .25s}.wl .wl-goal[aria-pressed=true]{background:var(--t1);color:var(--on-t1)}.wl-goal[aria-pressed=true] small{color:#48484c}
 .wl-foot{width:100%;max-width:440px;z-index:1}.wl .wl-err{color:var(--bad);font-size:var(--s1);text-align:center;min-height:20px;margin-bottom:8px}
-.wl .wl-next{width:100%;height:56px;border-radius:28px;background:var(--t1);color:#000;transition:transform .2s var(--ease),opacity .3s}.wl button:active{transform:scale(.97)}.wl .wl-next:disabled{opacity:.4}
+.wl .wl-next{width:100%;height:56px;border-radius:28px;background:var(--t1);color:var(--on-t1);transition:transform .2s var(--ease),opacity .3s}.wl button:active{transform:scale(.97)}.wl .wl-next:disabled{opacity:.4}
 .wl :is(button,input):focus-visible{outline:2px solid var(--t1);outline-offset:2px}
 
 /* the end: only the ring is left, and the page comes up behind it */
@@ -68,3 +68,6 @@
 @keyframes wlIn{from{opacity:0;transform:translateY(16px)}}.back .wl-in{animation-name:wlBack}@keyframes wlBack{from{opacity:0;transform:translateY(-12px)}}
 @keyframes wlPop{from{opacity:0;transform:scale(.6)}}@keyframes wlFace{from{opacity:0;left:50%;top:50%;transform:scale(.4)}}
 @media (prefers-reduced-motion:reduce){.wl *,.wl{transition:none!important;animation:none!important}}
+/* light: the phone only */
+:root[data-look=light] .wl-track{stroke:#15140f}:root[data-look=light] .wl[data-step=hello] .wl-track{stroke:var(--fill2)}:root[data-look=light] .wl-head{fill:#fff;stroke:#15140f;stroke-width:3}:root[data-look=light] .wl-goal[aria-pressed=true] small{color:#c4c4ca}
+:root[data-look=light] .wl .wl-input{background:#fff;box-shadow:inset 0 0 0 1px rgba(30,26,14,.3)}:root[data-look=light] .wl .wl-input:focus{box-shadow:inset 0 0 0 2px var(--t1)}

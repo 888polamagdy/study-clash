@@ -1,5 +1,5 @@
 // Focus while your flight is in the air: the plane window. The cabin is rendered in Blender, one picture per light
-// (.pm/redesign/looks/blender/cabin.py). The sky and the 3D clouds are drawn live, and their light colours the window frame.
+// (.pm/redesign/looks/blender/cabin.py; the wall by day: LIGHT=fill EXP=3.74). The sky and the 3D clouds are drawn live, and their light colours the window frame.
 // The flight goes from a golden evening to lavender, blue, night, and down over the city lights as your minutes add up.
 // Under "reduce motion" one still view is drawn. Without WebGL 2 a picture of it stays.
 window.Cabin = (() => {
@@ -49,10 +49,10 @@ void main(){vec3 d=normalize(vec3((v.x-.5)*.25,(v.y-.60)*.295,1.));float e=d.y;v
    else{back=st*1.7;q+=back;gap=true;}}
   c=c*Tr+acc;}
  o=vec4(pow(c*.25,vec3(.5)),1.);}`;
-const MIX = HEAD + HASH + `uniform sampler2D S,D,L,F,M;uniform vec4 win;uniform vec2 map;uniform vec3 day;uniform float lamp;
+const MIX = HEAD + HASH + `uniform sampler2D S,D,L,F,M,W;uniform vec4 win;uniform vec2 map;uniform vec3 day;uniform float lamp,up;
 vec3 lin(vec3 c){return pow(c,vec3(2.2));}vec3 sk(vec2 q){vec2 p=.8/vec2(textureSize(S,0));q=clamp(q,.004,.996);vec3 c=texture(S,q).rgb*.36+(texture(S,q+vec2(p.x,p.y*.4)).rgb+texture(S,q+vec2(-p.x,-p.y*.4)).rgb+texture(S,q+vec2(-p.x*.4,p.y)).rgb+texture(S,q+vec2(p.x*.4,-p.y)).rgb)*.16;return c*c*4.;}
 void main(){vec2 u=vec2(.5+(v.x-.5)*map.x,1.-(1.-v.y)*map.y),q=(u-win.xy)/win.zw;float m=texture(M,u).r;
- vec3 lc=vec3(1.,.70,.46)*.12*lamp,dl=lin(texture(D,u).rgb),c=dl*day*(.35+.5*smoothstep(.0,.16,dl.g))+lin(texture(L,u).rgb)*lc+lin(texture(F,u).rgb)*(vec3(.030,.036,.050)+day*.006);
+ vec3 lc=vec3(1.,.70,.46)*.12*lamp,dl=lin(texture(D,u).rgb),c=dl*day*(.35+.5*smoothstep(.0,.16,dl.g))+lin(texture(L,u).rgb)*lc+mix(lin(texture(F,u).rgb)*(vec3(.030,.036,.050)+day*.006),lin(texture(W,u).rgb)*vec3(1.75,1.70,1.61),up);
  vec2 g=max(abs(q-.5)-vec2(.45,.46),0.)*win.zw*vec2(1.78,1.);c+=day*.011*exp(-length(g)*13.)*(1.-m);
  if(m>.003&&q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.){vec3 w=sk(q);
   // the pane itself: fine scratches, frost creeping in from the lower rim, a faint reflection of the lamp
@@ -62,14 +62,20 @@ void main(){vec2 u=vec2(.5+(v.x-.5)*map.x,1.-(1.-v.y)*map.y),q=(u-win.xy)/win.zw
   w+=lin(texture(L,vec2(1.-u.x,u.y-.34)).rgb)*lc*.030;w*=1.-.30*smoothstep(.86,1.02,rim);c=mix(c,w,m);}
  c=1.-exp(-c*1.55);c=pow(c,vec3(1./2.2));c+=(h1(vec3(gl_FragCoord.xy,1.))-.5)/85.;o=vec4(c,1.);}`;
 // colours at moments of the flight: [progress, sky above, horizon, glow by the sun, sunlight on the clouds, light from the sky, sun height, light on the frame, night]
-const DAY = [
+const EVENING = [
   [0, [.13, .24, .50], [.62, .47, .42], [.85, .36, .10], [1.75, 1.0, .52], [.30, .36, .55], .13, [4.6, 3.6, 2.7], 0],
   [.30, [.19, .22, .44], [.55, .40, .44], [.62, .27, .12], [1.45, .74, .52], [.33, .32, .50], .07, [3.6, 3.0, 3.1], 0],
   [.52, [.10, .13, .31], [.32, .25, .36], [.34, .12, .07], [.55, .33, .36], [.20, .21, .38], .06, [1.9, 1.75, 2.35], .15],
   [.70, [.018, .032, .090], [.062, .080, .170], [.05, .02, .02], [.16, .20, .34], [.045, .060, .125], .30, [.52, .68, 1.2], .8],
   [.86, [.004, .008, .024], [.016, .026, .058], [0, 0, 0], [.17, .215, .34], [.017, .025, .052], .45, [.26, .37, .70], 1],
   [1, [.004, .007, .020], [.020, .024, .046], [.012, .006, .002], [.10, .12, .18], [.020, .022, .036], .45, [.34, .32, .44], 1]];
-const mixAt = p => { let i = 0; while (i < DAY.length - 2 && p > DAY[i + 1][0]) i++; const a = DAY[i], b = DAY[i + 1], k = Math.max(0, Math.min(1, (p - a[0]) / (b[0] - a[0]))), m = (x, y) => x + (y - x) * k; return a.map((x, n) => Array.isArray(x) ? x.map((y, z) => m(y, b[n][z])) : m(x, b[n])); };
+// The light look flies by day: a blue morning over white clouds that turns gold on the way down.
+const SUNNY = [
+  [0, [.11, .27, .62], [.50, .66, .84], [.30, .26, .16], [2.3, 2.1, 1.85], [.46, .58, .80], .55, [3.0, 3.05, 3.1], 0],
+  [.65, [.12, .27, .60], [.55, .66, .80], [.42, .32, .16], [2.2, 1.9, 1.55], [.44, .54, .74], .38, [3.1, 3.0, 2.9], 0],
+  [1, [.14, .26, .52], [.64, .56, .52], [.70, .36, .12], [1.9, 1.3, .80], [.36, .42, .58], .18, [3.6, 3.1, 2.6], 0]];
+const byDay = () => document.documentElement.dataset.look === "light";
+const mixAt = p => { const DAY = byDay() ? SUNNY : EVENING; let i = 0; while (i < DAY.length - 2 && p > DAY[i + 1][0]) i++; const a = DAY[i], b = DAY[i + 1], k = Math.max(0, Math.min(1, (p - a[0]) / (b[0] - a[0]))), m = (x, y) => x + (y - x) * k; return a.map((x, n) => Array.isArray(x) ? x.map((y, z) => m(y, b[n][z])) : m(x, b[n])); };
 const ease = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 const load = n => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = `scene/cabin-${n}.webp`; });
 function program(src) {
@@ -78,11 +84,11 @@ function program(src) {
 }
 const par = (kind, wrap, min) => { for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(kind, k, wrap); gl.texParameteri(kind, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(kind, gl.TEXTURE_MAG_FILTER, gl.LINEAR); };
 async function begin() {
-  begun = true; const pic = new Image(); pic.src = "scene/cabin-still.webp"; pic.alt = ""; box.append(pic); canvas = document.createElement("canvas"); canvas.hidden = true; all.append(canvas);
+  begun = true; const pic = new Image(); const still1 = () => { pic.src = `scene/cabin-still${byDay() ? "-day" : ""}.webp`; dirty = true; }; still1(); addEventListener("look", still1); pic.alt = ""; box.append(pic); canvas = document.createElement("canvas"); canvas.hidden = true; all.append(canvas);
   try {
     gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true }); if (!gl) throw new Error("no WebGL 2");
     canvas.addEventListener("webglcontextlost", () => { ready = false; canvas.hidden = true; });
-    const pics = await Promise.all(["day", "lamp", "fill", "mask"].map(load));
+    const pics = await Promise.all(["day", "lamp", "fill", "mask", "wall"].map(load));
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     P.noise = program(NOISE); P.sky = program(SKY); P.mix = program(MIX);
     const Z = 96; T.noise = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, T.noise); gl.texStorage3D(gl.TEXTURE_3D, 7, gl.RGBA8, Z, Z, Z); par(gl.TEXTURE_3D, gl.REPEAT, gl.LINEAR);
@@ -109,8 +115,8 @@ function draw(now) {
   for (const [k, x] of Object.entries({ top, hor, glow, sunc, amb, sd })) gl.uniform3fv(q.u[k], x);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   q = P.mix; gl.useProgram(q.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
-  [T.sky, ...T.pics].forEach((x, i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(q.u["SDLFM"[i]], i + 1); });
-  gl.uniform4fv(q.u.win, WIN); gl.uniform2fv(q.u.map, T.map); gl.uniform3fv(q.u.day, day); gl.uniform1f(q.u.lamp, level); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  [T.sky, ...T.pics].forEach((x, i) => { gl.activeTexture(gl.TEXTURE1 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(q.u["SDLFMW"[i]], i + 1); });
+  gl.uniform4fv(q.u.win, WIN); gl.uniform2fv(q.u.map, T.map); gl.uniform3fv(q.u.day, day); gl.uniform1f(q.u.lamp, level); gl.uniform1f(q.u.up, byDay() ? 1 : 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function loop(now) {
   requestAnimationFrame(loop); if (!on || document.hidden || now - last < 32) return;

@@ -11,12 +11,14 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <title>Study Clash</title>
 <script src="core/device.js"></script>
+<script src="core/theme.js"></script>
 <link rel="preload" href="fonts/hanken-grotesk-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="core/look.css">
 <link rel="stylesheet" href="desktop.css">
 <link rel="stylesheet" href="core/welcome.css">
 <link rel="stylesheet" href="core/reward.css">
 <link rel="stylesheet" href="core/entrance.css">
+<link rel="stylesheet" href="day.css">
 </head>
 <body>
 <div id="scene" aria-hidden="true"></div>
@@ -62,7 +64,7 @@
 <div id="app" hidden>
 <button class="brand" data-go="home" aria-label="Study Clash, go to Focus"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M32 6a26 26 0 0 1 24.7 18"/><circle cx="56.7" cy="24" r="4"/></svg><span>Study Clash</span></button>
 <header class="top"><button class="plain" id="profBtn" aria-haspopup="true" aria-expanded="false" aria-label="Your menu"></button></header>
-<div class="box slip profmenu" id="profMenu"><div class="pm-head" id="pmHead"></div><button class="pm-i" data-go="me">My stats</button><button class="pm-i" data-act="settings">Settings</button><button class="pm-i" data-act="rules">How it works</button><button class="pm-i" data-act="guide">Guide</button><button class="pm-i" data-go="admin" id="pmAdmin" hidden>Admin</button><button class="pm-i" data-act="logout">Log out</button></div>
+<div class="box slip profmenu" id="profMenu"><div class="pm-head" id="pmHead"></div><button class="pm-i" data-go="me">My stats</button><button class="pm-i" id="pmLook">Light look</button><button class="pm-i" data-act="settings">Settings</button><button class="pm-i" data-act="rules">How it works</button><button class="pm-i" data-act="guide">Guide</button><button class="pm-i" data-go="admin" id="pmAdmin" hidden>Admin</button><button class="pm-i" data-act="logout">Log out</button></div>
 <div class="scenebar"><button class="plain" id="sceneBtn" aria-haspopup="true" aria-expanded="false"><span class="muted">Room</span><b id="sceneName">Night desk</b></button></div>
 <div class="box slip pop" id="scenePop" role="group" aria-label="Room"></div>
 
@@ -120,7 +122,7 @@
 
 <section class="screen" id="me"><div class="wrap">
   <div class="headrow"><h1>My stats</h1></div>
-  <div class="storyrow"><button class="storytile" id="storyTile"><div><div class="st-title" id="storyTitle">Your week as a film</div><div class="muted small" id="storySub"></div></div><span class="st-play btn">Play</span></button><button class="btn" id="storyNow" hidden>This week so far</button></div>
+  <div class="storyrow"><button class="storytile" id="storyTile"><div><div class="st-title" id="storyTitle">Your week as a film</div><div class="muted small" id="storySub"></div></div><span class="st-play btn">Play</span></button></div>
   <div class="row2" style="--c:3" id="meStats"></div>
   <div class="row2"><div class="card"><h3>This week, hours per day</h3><div class="week" id="myWeek"></div></div><div class="card"><h3>Subjects, with your level</h3><div id="mySub"></div></div></div>
   <div class="row2"><div class="card"><h3>Your city <span class="tag" id="cityN"></span></h3><div class="city" id="city"></div><p class="muted small" id="cityNote"></p></div><div class="card"><h3>Personal records</h3><div id="recs"></div></div></div>
@@ -130,14 +132,18 @@
 
 <section class="screen" id="admin"><div class="wrap">
   <div class="headrow"><h1>Admin</h1></div>
-  <div class="row2">
-    <div class="card"><h3>Invite code</h3><p class="muted small">Friends type this to join. A new code stops the old one.</p><form id="codeForm" class="inline"><input id="inviteCode" maxlength="40" autocomplete="off" aria-label="Invite code"><button type="button" class="btn" data-act="newCode">New code</button><button class="btn pri" type="submit">Save</button></form></div>
-    <div class="card"><h3>Team quest</h3><p class="muted small">Hours each teammate must study in a week.</p><form id="questForm" class="inline"><input id="questHours" type="number" min="1" max="60" aria-label="Quest hours"><button class="btn pri" type="submit">Save</button></form></div>
-    <div class="card"><h3>Knockout</h3><p class="muted small" id="koNote"></p><div class="chips left" id="koPick" role="group" aria-label="Points to get in"></div></div>
-  </div>
-  <div class="card"><h3>Teams</h3><div id="adminTeams"></div><form id="teamForm" class="inline"><input id="newTeam" maxlength="24" placeholder="New team name" aria-label="New team name"><button class="btn" type="submit">Add team</button></form></div>
-  <div class="card"><h3>People</h3><div id="adminUsers"></div></div>
-  <div class="card" id="shuffleCard"><h3>Shuffle and reset teams</h3><p class="muted small" id="seasonNote"></p><button class="btn" data-act="shuffle">Make new random pairs</button></div>
+  <h2 class="foldh">Used most</h2>
+  <details class="card fold" open><summary><h3>Take points off</h3><small class="foldv" id="cutsNow"></small></summary><div id="cuts"></div></details>
+  <div id="ruleTop"></div>
+  <details class="card fold" open><summary><h3>Knockout</h3><small class="foldv" id="koNow"></small></summary><p class="muted small">How many points someone needs to get into the knockout that starts on Sunday.</p><p class="muted small" id="koNote"></p><div class="chips left" id="koPick" role="group" aria-label="Points to get in"></div></details>
+  <details class="card fold" open><summary><h3>Team quest</h3><small class="foldv" id="questNow"></small></summary><p class="muted small">Every teammate has to study this many hours from Sunday to Saturday. If all of them do, each gets the quest points. If one doesn't, nobody does.</p><form id="questForm" class="inline"><input id="questHours" type="number" min="1" max="60" aria-label="Hours each teammate must study in a week"><span class="muted small">hours</span><button class="btn pri" type="submit">Save</button></form></details>
+  <h2 class="foldh">Rules and prizes</h2>
+  <div id="ruleCards"></div>
+  <h2 class="foldh">People and joining</h2>
+  <details class="card fold"><summary><h3>People</h3><small class="foldv" id="peopleNow"></small></summary><div id="adminUsers"></div></details>
+  <details class="card fold"><summary><h3>Teams</h3><small class="foldv" id="teamsNow"></small></summary><div id="adminTeams"></div><form id="teamForm" class="inline"><input id="newTeam" maxlength="24" placeholder="New team name" aria-label="New team name"><button class="btn" type="submit">Add team</button></form></details>
+  <details class="card fold"><summary><h3>Invite code</h3><small class="foldv">What friends type to join</small></summary><p class="muted small">Friends type this code once to join. A new code stops the old one, and changes nothing for people who already joined.</p><form id="codeForm" class="inline"><input id="inviteCode" maxlength="40" autocomplete="off" aria-label="Invite code"><button type="button" class="btn" data-act="newCode">New code</button><button class="btn pri" type="submit">Save</button></form></details>
+  <details class="card fold" id="shuffleCard"><summary><h3>Shuffle and reset teams</h3><small class="foldv"></small></summary><p class="muted small" id="seasonNote"></p><button class="btn" data-act="shuffle">Make new random pairs</button></details>
 </div></section>
 </main>
 <div id="sweep" aria-hidden="true" hidden></div>
@@ -145,6 +151,7 @@
 <nav class="dock glassbar" id="dock" aria-label="Tabs"></nav>
 </div>
 
+<div class="sheet landsheet" id="landSheet" role="dialog" aria-modal="true" aria-label="Your landing"><p class="ld-wait" role="status"></p><div class="ld-box"><video playsinline preload="none"></video><canvas aria-hidden="true"></canvas></div><button class="btn ld-skip">Skip</button></div>
 <div class="sheet storysheet" id="storySheet" role="dialog" aria-modal="true" aria-label="Your week as a film"><canvas class="st-dots" aria-hidden="true"></canvas><canvas class="st-ink" aria-hidden="true"></canvas><p class="st-say" aria-live="polite"></p><button class="btn st-close" id="closeS">Close</button><div class="st-bar"><button class="st-b" id="prevS" aria-label="Previous part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="st-b" id="pauseS" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="st-pp" d="M9 6v12M15 6v12"/><path class="st-pl" d="M8 5.500l10 6.500-10 6.500z"/></svg></button><button class="st-b" id="nextS" aria-label="Next part"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><div class="st-parts" aria-hidden="true"></div><button class="btn" id="againS" hidden>Watch again</button></div></div>
 <div class="sheet" id="doneSheet" role="dialog" aria-modal="true" aria-label="Session complete"><div class="box donebox" id="doneBox"></div></div>
 <div class="sheet" id="modal" role="dialog" aria-modal="true"><div class="box" id="modalBox"></div></div>
