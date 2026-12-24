@@ -699,9 +699,9 @@ body.focusing :is(.muted,.sub2,.ghost,.pomo){color:#dcd6d0}
 /* the timer is a desk clock: a white face with a rim, the marks printed on it */
 :root[data-look=light] .ringwrap::before{content:"";position:absolute;inset:3%;border-radius:50%;background:#fff;box-shadow:0 0 0 1px rgba(30,26,14,.08),0 2px 3px rgba(30,26,14,.12),0 18px 32px -14px rgba(30,26,14,.34)}
 :root[data-look=light] .ring{position:relative}
-/* admin: taking points off (core/cuts.js) */
+/* admin: fixing a mistake (core/admin.js) */
 .cutform{display:grid;gap:16px;align-items:end}.cutf{display:grid;gap:4px}.cutf>span{color:var(--t2);font-size:var(--s1)}.cutf :is(input,select){width:100%;margin:0}
-.cutrow{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--hair)}.cutrow .grow{flex:1;min-width:0}.cutrow b,.cutrow small{display:block}.cutrow b{font-weight:500}.cutrow small{color:var(--t2);font-size:var(--s1)}
+.cutlist:not(:empty){margin-top:16px}.cutrow{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--hair)}.cutrow .grow{flex:1;min-width:0}.cutrow b,.cutrow small{display:block}.cutrow b{font-weight:500}.cutrow small{color:var(--t2);font-size:var(--s1)}
 .cutform button{margin-top:0}
 .setform{display:grid;gap:16px}.setline{display:grid;gap:20px}.setfoot{display:grid;grid-template-columns:2fr 3fr;gap:12px}.setfoot button{margin:0;width:100%;white-space:nowrap;padding-inline:8px}
 /* Admin: each part shows only its title until it is opened. */

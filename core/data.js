@@ -7,7 +7,7 @@ import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, con
 import { getFirestore, connectFirestoreEmulator, doc, collection, query, where, onSnapshot, getDoc, getDocsFromServer,
   setDoc, addDoc, updateDoc, deleteDoc, deleteField, writeBatch, waitForPendingWrites, serverTimestamp, Timestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { firebaseConfig, LOGIN_DOMAIN } from "../config.js";
-import { MAX_MIN, HOUR, DAY, START_WIN, addDays, atHour, dayKey, startOfWeek, teamsAt, remember, compute, duelId } from "./rules.js";
+import { MAX_MIN, HOUR, DAY, START_WIN, GRACE, addDays, atHour, dayKey, startOfWeek, teamsAt, remember, compute, duelId, minAt, withFixes } from "./rules.js";
 
 // On this computer the app always uses the offline practice database, never the real one.
 const LOCAL = ["localhost", "127.0.0.1"].includes(globalThis.location?.hostname);
@@ -199,7 +199,7 @@ export async function watch(cb, onLost = () => {}, loaded) {
   });
   live("users", collection(db, "users"), s => { users(s); noticeSwitch(raw.users[id]); });
   live("teams", collection(db, "teams"), all("teams", d => d.data()));
-  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {}, cuts: m.cuts || {}, rules: m.rules || {} }; });
+  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {}, cuts: m.cuts || {}, gives: m.gives || {}, fixes: m.fixes || {}, rules: m.rules || {} }; });
   for (const name of KEPT) live(name, query(collection(db, name), where("createdAt", ">=", Timestamp.fromMillis(at - LIVE_DAYS[name] * DAY))), all(name, d => challenge(est(d))));
   live("myflights", query(collection(db, "myflights"), where("uid", "==", id)), all("myflights", d => ({ ...challenge(est(d)), hidden: true })));
   live("weeks", query(collection(db, "weeks"), where("week", "in", open)), all("weeks", d => plainWeek(est(d))));
@@ -290,7 +290,7 @@ async function pack(id, at) {
 // blocks the next if the whole team finished it (same test as rules.js), so a retry after a failed try counts.
 const usedFor = (startMs, endMs, t) => startMs <= t.acceptedAtMs + START_WIN && endMs > t.acceptedAtMs;
 const finishedBy = (s, t) => s.startMs >= t.acceptedAtMs - MAX_MIN * 60000 && s.startMs <= t.acceptedAtMs + START_WIN
-  && s.startMs + s.minutes * 60000 - Math.max(s.startMs, t.acceptedAtMs) >= t.minutes * 60000 - 60000;
+  && s.startMs + minAt(s, t.acceptedAtMs + START_WIN + t.minutes * 60000 + GRACE) * 60000 - Math.max(s.startMs, t.acceptedAtMs) >= t.minutes * 60000 - 60000;
 function fairTogether(data) {
   const out = {}, finished = {};
   const list = Object.entries(data.together).sort(([a, x], [b, y]) => (x.acceptedAtMs || 0) - (y.acceptedAtMs || 0) || (a < b ? -1 : 1));
@@ -328,7 +328,7 @@ function build(raw, old, id, ready) {
     for (const [k, b] of Object.entries(w.bets)) if (dayKey(b.createdAtMs) === k && weekKey(b.createdAtMs) === w.week) data.bets[`${w.uid}_${k}`] = { ...b, uid: w.uid };
     for (const [k, b] of Object.entries(w.buys)) data.buys[`${w.uid}_${k}`] = { ...b, uid: w.uid };
   }
-  data.sessions.sort((a, b) => b.startMs - a.startMs);
+  data.sessions = withFixes(data.sessions, raw.meta).sort((a, b) => b.startMs - a.startMs);
   data.teams = teamsAt(data, now()); // this week's; oldTeams are the ones the admin made
   for (const [u, x] of Object.entries(raw.others)) if (u !== id && x.start) data.active[u] = timer(x);
   if (raw.own?.start) {
@@ -533,7 +533,10 @@ export const setKoPoints = koPoints => adminDo(setDoc(ref("meta", "settings"), {
 export const cutPoints = (id, pts, at) => adminDo(setDoc(ref("meta", "settings"), { cuts: { ["c" + Math.round(now())]: { uid: id, pts, at, made: Math.round(now()) } } }, { merge: true }));
 // Adds a line with what changed, so everything from before keeps the numbers it began with (rules.js, ruleAt).
 export const setRules = x => { const from = Math.round(now()); return adminDo(setDoc(ref("meta", "settings"), { rules: { ["r" + from]: { ...x, from } } }, { merge: true })); };
-export const undoCut = id => adminDo(updateDoc(ref("meta", "settings"), { ["cuts." + id]: deleteField() }));
+// The other two corrections work the same way: points given for a day, and minutes added to a session or taken off it (rules.js, givesOf and fixesOf).
+export const givePoints = (id, pts, at) => adminDo(setDoc(ref("meta", "settings"), { gives: { ["g" + Math.round(now())]: { uid: id, pts, at, made: Math.round(now()) } } }, { merge: true }));
+export const fixMinutes = (id, min, at) => adminDo(setDoc(ref("meta", "settings"), { fixes: { ["f" + Math.round(now())]: { uid: id, min, at, made: Math.round(now()) } } }, { merge: true }));
+export const undoCorrection = (kind, id) => adminDo(updateDoc(ref("meta", "settings"), { [`${kind}.${id}`]: deleteField() })); // kind: cuts, gives or fixes
 export const setQuestHours = questHours => adminDo(setDoc(ref("meta", "settings"), { ...before(), questHours }, { merge: true }));
 // groups = { teamId or "new…": { name, members } }. reset also restarts team scores from now.
 export function saveTeams(groups, reset) {

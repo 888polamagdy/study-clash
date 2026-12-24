@@ -4,7 +4,7 @@
 let ac = null, out = null, room = null, hall = null, noise = null, strings = {};
 const KEY = "sc_mute", D = 293.66, st = n => D * 2 ** (n / 12);
 export const muted = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
-export function setMuted(on) { try { localStorage.setItem(KEY, on ? "1" : "0"); } catch {} if (out) out.gain.setTargetAtTime(on ? 0 : .8, ac.currentTime, .03); if (!on) play.pick(); }
+export function setMuted(on) { try { localStorage.setItem(KEY, on ? "1" : "0"); } catch {} if (out) out.gain.setTargetAtTime(on ? 0 : .8, ac.currentTime, .03); if (on) alarm.hush(); else play.pick(); }
 
 function ready() {
   if (muted() || (navigator.userActivation && !navigator.userActivation.hasBeenActive)) return false; // browsers only allow sound after a click or a tap
@@ -177,5 +177,29 @@ export const tune = {
   stop(sec = .8) { const p = piece; if (!p) return; piece = null; p.g.gain.cancelScheduledValues(ac.currentTime); p.g.gain.setTargetAtTime(0, ac.currentTime, sec / 4); try { p.s.stop(ac.currentTime + sec * 1.5); } catch {} }
 };
 SOUND.cairo = () => { music.load().then(() => { if (!music.on && music.start(OPENS, .7)) music.after(4); }); };
+/* ---------- the alarm: someone has to press a button to go on ----------
+   The one loud sound here, for people who left the tab. It goes past the quiet mix, grows for six seconds so it doesn't hurt in headphones, and
+   everything is planned ahead: a browser slows down the clocks of a tab nobody looks at, but not its sound. Sound off in Settings keeps it silent. */
+let bell = null, title = "";
+function ringing() { // two and two quick strikes, then a gap: 1.6 seconds that go round
+  const sr = ac.sampleRate, b = ac.createBuffer(1, Math.round(sr * 1.6), sr), x = b.getChannelData(0);
+  [[0, 880], [.17, 1174.7], [.4, 880], [.57, 1174.7]].forEach(([at, f]) => { for (let i = 0, n = sr * .15 | 0, o = at * sr | 0; i < n; i++) { const t = i / sr, w = 2 * Math.PI * f * t; x[o + i] = Math.tanh(2.2 * (Math.sin(w) + .5 * Math.sin(2 * w) + .35 * Math.sin(3 * w))) * Math.min(1, t / .004, (n - i) / sr / .012); } });
+  return b;
+}
+export const alarm = {
+  // words: what the tab says meanwhile. sec: how long it goes on. The first 20 seconds without a stop, then 8 seconds of every 30.
+  start(words, sec = 600) {
+    alarm.stop(); title = document.title; document.title = words;
+    try {
+      if (!ready()) return; const s = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + .05; s.buffer = ringing(); s.loop = true;
+      g.gain.setValueAtTime(.2, t); g.gain.linearRampToValueAtTime(.95, t + 6); g.gain.setValueAtTime(.95, t + Math.min(20, sec) - .1); g.gain.linearRampToValueAtTime(0, t + Math.min(20, sec));
+      for (let k = 30; k + 8 <= sec; k += 30) { g.gain.setValueAtTime(0, t + k); g.gain.linearRampToValueAtTime(.95, t + k + .01); g.gain.setValueAtTime(.95, t + k + 7.9); g.gain.linearRampToValueAtTime(0, t + k + 8); }
+      s.connect(g).connect(ac.destination); s.start(t); s.stop(t + sec); bell = { s, g }; s.onended = () => { if (bell?.s === s) bell = null; };
+    } catch {}
+  },
+  get on() { return !!title; }, get ringing() { return !!bell; },
+  hush() { const b = bell; bell = null; try { b?.s.stop(); b?.g.disconnect(); } catch {} },
+  stop() { alarm.hush(); if (title) { document.title = title; title = ""; } }
+};
 // play.stamp(), play.count(2)... A sound can never break a page.
 export const play = Object.fromEntries(Object.entries(SOUND).map(([k, f]) => [k, (...a) => { try { if (ready()) f(ac.currentTime + .015, ...a); } catch {} }]));

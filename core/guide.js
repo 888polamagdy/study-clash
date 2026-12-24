@@ -8,7 +8,7 @@ const RULES = [
     ["Breaks", "press Take a break and a stopwatch runs. That time isn't counted. A break can last 20 minutes."],
     ["Streak", "study {streakMin} minutes or more a day. Day 2 gives +1, day 3 gives +2, up to +5 a day."],
     ["Surprise", "about 1 session in 5 of 45 minutes or more gives 1 to 5 extra points."],
-    ["Good to know", "a timer stops by itself at 3 hours, and asks after 90 minutes if you're still there. Hours can't be typed in. Days and weeks follow Cairo time, and a session counts for the day it started."],
+    ["Good to know", "a timer stops by itself at 3 hours, and after 90 minutes a loud sound asks if you're still there. Hours can't be typed in. Days and weeks follow Cairo time, and a session counts for the day it started."],
     ["Starting again", "{restarts} at midnight, points, rankings and teams start again from zero. The next time is {nextRestart}. Your hours, streak, coins, stamps, medals and knockout wins stay."]]],
   ["Duels", [
     ["How", "pick a friend and a stake from 5 to 30 points. It starts by itself the moment they accept, at any hour, and lasts as long as you chose when you sent it: 1 to 24 hours. Most study wins, and it has to be at least {duelMin} minutes. The result comes an hour after the end, so save your last session before then."],

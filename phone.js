@@ -10,7 +10,7 @@ import { COLORS, lamp } from "./core/look.js"; // the same avatars and lamp as t
 import { guide } from "./core/guide.js";
 import { createWelcome } from "./core/welcome.js";
 import { createRewards, createNews, glow, swing, face, leadChange, overtaken, achieve, light, join, chain } from "./core/reward.js";
-import { muted, play, setCity, setMuted } from "./core/sound.js";
+import { alarm, muted, play, setCity, setMuted } from "./core/sound.js";
 import { lamps } from "./core/lamps.js";
 import { glassBar } from "./core/glass.js";
 
@@ -332,14 +332,23 @@ async function stopTimer(auto, max) {
 const ASK_MIN = 90; let askedFor = 0;
 const sure = a => a.mode === "pomo" || Number(store("sc_sure")) === a.startMs || !!liveTogether();
 async function stillStudying(a) {
-  if (askedFor === a.startMs || !$("sheet").classList.contains("hidden")) return; askedFor = a.startMs; play.pause();
+  if (askedFor === a.startMs || !$("sheet").classList.contains("hidden")) return; askedFor = a.startMs; calling = false; alarm.start("Still studying?");
   const over = now() - a.startMs >= MAX_MIN * 60000;
   const yes = await ask(over ? "Your timer reached 3 hours. Did you study the whole time?" : "Still studying? Your timer has been running for an hour and a half.", undefined, over ? "Yes, all of it" : "Yes, still going", "No, save 90 min");
+  alarm.stop();
   if (S.active[S.uid]?.startMs !== a.startMs) return;
   if (yes === null) return void setTimeout(() => { askedFor = 0; }, 60000); // closed without an answer
   if (yes === false) stopTimer(false, ASK_MIN); else store("sc_sure", a.startMs);
 }
 // The clock tries again by itself, but not every second.
+// The break's end and the last two minutes of a long one ring as well; any press or key on the page stops those.
+let calling = false, warned = 0; const BREAK_WARN = 2 * 60000;
+function call(words, sec) { calling = true; alarm.start(words, sec); }
+for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { if (calling) { calling = false; alarm.stop(); } }, true);
+function breakEnds(a) {
+  if (warned === a.pausedAtMs) return; warned = a.pausedAtMs;
+  call("Your break is ending", 20); toast("Your break ends in 2 minutes, then the session is saved. Press Resume to go on.", 8000);
+}
 const autoStop = auto => Date.now() < (S.retryAt || 0) ? Promise.resolve(false) : stopTimer(auto);
 
 /* ---------- Pomodoro: focus, then a break, a long break after every 4 ---------- */
@@ -382,7 +391,7 @@ function startBreak() {
 }
 function endBreak(skipped) {
   S.brk = null; store("sc_brk", "null");
-  if (!skipped) { haptic([14, 80, 14, 80, 14]); chime(false); toast("Break's over. Ready for the next focus?"); }
+  if (!skipped) { haptic([14, 80, 14, 80, 14]); call("Break's over", 60); toast("Break's over. Ready for the next focus?"); }
   drawMode(); render();
 }
 $("skipBreak").onclick = () => endBreak(true);
@@ -421,6 +430,8 @@ function tick() {
   if (a && S.tab === "me") { const m = Math.floor((now() - a.startMs) / 60000); if (m !== S.meMin) { S.meMin = m; renderMe(); } }
   const ring = document.querySelector(".ring");
   let frac = 0, brk = false, sub = "";
+  if (calling && a && !a.pausedAtMs) { calling = false; alarm.stop(); } // someone went on, here or on another device
+  if (!a && alarm.on && !calling) alarm.stop(); // the timer was stopped on another device
   if (a && S.brk) endBreak(true);
   $("joinTgBtn").classList.toggle("hidden", !(a?.hidden && !a.pending && liveTogether()));
   if (a && S.mode === "pomo" && !S.pomoStop && now() - a.startMs - a.pausedMs >= S.goal * 60000 && !togetherNeeds()) {
@@ -437,6 +448,7 @@ function tick() {
     brk = true; frac = 1;
     setClock(fmtClock(now() - a.pausedAtMs));
     $("clockNote").textContent = "Break, not counted";
+    if (now() - a.pausedAtMs >= MAX_BREAK - BREAK_WARN && now() - a.pausedAtMs < MAX_BREAK) breakEnds(a);
     // A break can't run past 20 minutes: the session saves without it.
     if (now() - a.pausedAtMs >= MAX_BREAK && !S.pzStop) {
       S.pzStop = true;
@@ -999,7 +1011,7 @@ function renderMe() {
   const totMin = Object.values(done).reduce((a, b) => a + b, 0);
   const totTgt = list.reduce((a, k) => a + (Number(targets[k]) || 0), 0);
   $("subjWeek").replaceChildren(head("Total this week", totMin, totTgt, "total", !!run));
-  $("subjWeek").append(...R.cutsOf(S).filter(x => x.uid === S.uid && x.at >= addDays(startOfWeek(now()), -7)).map(x => el("p", "muted small", `The admin took ${x.pts} points off for ${new Date(x.at).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" })}.`)));
+  $("subjWeek").append(...R.corrections(S, S.uid, addDays(startOfWeek(now()), -7)).map(x => el("p", "muted small", `The admin ${x.n > 0 ? x.unit === "minute" ? "added" : "gave you" : "took"} ${Math.abs(x.n)} ${x.unit}${Math.abs(x.n) === 1 ? "" : "s"}${x.n > 0 ? "" : " off"} for ${new Date(x.at).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" })}.`)));
   // One group per subject: its week against target, then its sessions.
   const open = $("mySessions")._open || ($("mySessions")._open = new Set());
   const groups = list.map(k => {
@@ -1136,8 +1148,8 @@ $("hideBtn").onclick = async () => {
 let drawCuts, drawSettings;
 function renderAdmin() {
   if (!S.isAdmin) return;
-  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }, cutN = R.cutsOf(S).filter(x => S.users[x.uid]).length, folk = Object.keys(S.users).length, teamN = Object.keys(S.teams).length;
-  put("cutsNow", cutN ? `Used ${cutN === 1 ? "once" : cutN === 2 ? "twice" : `${cutN} times`}` : "For a timer left on"); put("koNow", `${R.koCounts(S, now()).need} points to get in`); put("questNow", `${questHours()} hours a week each`); put("peopleNow", `${folk} in the group`); put("teamsNow", `${teamN} team${teamN === 1 ? "" : "s"}`);
+  const put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }, cutN = R.corrections(S).filter(x => S.users[x.uid]).length, folk = Object.keys(S.users).length, teamN = Object.keys(S.teams).length;
+  put("cutsNow", cutN ? `Used ${cutN === 1 ? "once" : cutN === 2 ? "twice" : `${cutN} times`}` : "Minutes and points"); put("koNow", `${R.koCounts(S, now()).need} points to get in`); put("questNow", `${questHours()} hours a week each`); put("peopleNow", `${folk} in the group`); put("teamsNow", `${teamN} team${teamN === 1 ? "" : "s"}`);
   if (!S.codeAsked) { S.codeAsked = true; D.getInvite().then(c => { $("inviteCode").value = c; }, e => { S.codeAsked = false; toast(e.message); }); }
   $("seasonNote").textContent = seasonStart() ? `Teams last reset ${new Date(seasonStart()).toLocaleString(undefined, { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}.` : "";
   if (document.activeElement !== $("questHours")) $("questHours").value = questHours();

@@ -14,6 +14,7 @@
 //   oldTeams?: the teams the admin made, from before every week got its own pairs
 //   meta:     { seasonStartMs?, questHours?,
 //               past?: [{ until, teams: { id: [uid] }, quest, season }],   // how the teams and the quest were before each change
+//               cuts?, gives?, fixes?: the admin's corrections (cutsOf, givesOf, fixesOf),
 //               gone?: { uid: ms }, came?: { uid: ms } }                  // people who were removed, when, and when they had joined
 // }
 // Anything may be left out.
@@ -87,7 +88,8 @@ export const BALANCE_FROM = WEEK_FROM;
 const balanced = ms => !(ms < BALANCE_FROM);
 export const comebackX = ms => balanced(ms) ? 1.25 : 1.5;
 // How many hours of study the ticket to a city takes: its distance from the city before, at so many kilometres for each hour (D-106).
-export const ticketHours = (data, city, ms) => { const r = ruleAt(data, ms); return balanced(ms) ? Math.max(1, Math.round(km(ROUTE[city - 1], ROUTE[city]) / r.kmHour)) : r["t" + city]; };
+export const KM_FROM = cairoMs(2026, 12, 24); // three days before the new points: Pola wanted the right hours at once
+export const ticketHours = (data, city, ms) => { const r = ruleAt(data, ms); return !(ms < KM_FROM) ? Math.max(1, Math.round(km(ROUTE[city - 1], ROUTE[city]) / r.kmHour)) : r["t" + city]; };
 // What a study together of so many minutes puts up and wins at that moment.
 export const togetherPay = (data, min, ms) => balanced(ms) ? Math.max(1, Math.round(min * ruleAt(data, ms).togetherPts / 60)) : togetherStake(min);
 // The stretch between two restarts: { from, to, weeks, n }, always from a Sunday to a Sunday. How long one lasts is what the admin's number said
@@ -113,7 +115,7 @@ const freshFrom = (data, ms) => ms >= WEEK_FROM ? round(data, ms).from : 0;
 export const DUEL_FREE_FROM = cairoMs(2026, 12, 24, 12);
 // Numbers the admin can change on the Admin page: [normal, lowest, highest, step]. meta/settings.rules holds one line per change:
 // { from, and what changed }. Everything goes by the numbers of the moment it began, so a change never touches what is past or running.
-// kmHour: how far one hour of study takes you. t1 to t5 were the hours for each ticket before BALANCE_FROM. Flight times aren't here: they are the real ones.
+// kmHour: how far one hour of study takes you. t1 to t5 were the hours for each ticket before KM_FROM. Flight times aren't here: they are the real ones.
 // longDay: study this many hours in one day and what you study after that pays double, for longMax hours at most.
 export const SETTINGS = {
   duelOpen: [0, 0, 23, 1], duelClose: [0, 0, 23, 1], duelHours: [24, 1, 48, 1], // no longer on the Admin page (D-105), kept for duels from before
@@ -195,6 +197,13 @@ export const surpriseFor = s => s.startMs >= FAIR_FROM && s.minutes < SURPRISE_M
 const endOf = s => s.endMs ?? s.startMs + s.minutes * 60000;
 const teamOf = (data, uid, ms) => Object.entries((ms ? teamsAt(data, ms) : data.teams) || {}).find(([, t]) => (t.members || []).includes(uid));
 const nameOf = (data, uid) => data.users?.[uid]?.name || data.users?.[uid]?.username || "Someone";
+// The minutes of a session as they were known at a moment. The admin can correct them later (withFixes); what was final before that keeps the old number.
+export const minAt = (s, ms) => s.was?.find(w => w.until > ms)?.minutes ?? s.minutes;
+// Study minutes of a session between two moments. Minutes the admin added have no clock time of their own: they count with the session if it ended in time.
+const counted = (s, from, to, asOf) => {
+  const real = Math.floor((Math.min(endOf(s), to) - Math.max(s.startMs, from)) / 60000), m = minAt(s, asOf);
+  return real <= 0 ? 0 : Math.min(m, real + (s.was && endOf(s) <= to ? Math.max(0, m - s.was[0].minutes) : 0));
+};
 const sessionsOf = (data, uid) => (data.sessions || []).filter(s => s.uid === uid);
 const list = obj => Object.entries(obj || {}).map(([id, x]) => ({ ...x, id }));
 // The teams, quest target and season as they were at a moment, so a shuffle or a new target never rewrites points already earned.
@@ -239,8 +248,9 @@ const scoreFrom = (data, ms) => { const ws = round(data, ms).from, s = setup(dat
 // Study minutes that fall between two moments. by: sessions saved after it don't count, so a flight's result can't change later.
 // A duel or a flight counts only sessions started after it began: with a session that was already running, a break could carry earlier study into it.
 const before = (s, from) => from >= FAIR_FROM && s.startMs < from;
-export const minutesIn = (data, uid, from, to, by = Infinity) => sessionsOf(data, uid).reduce((a, s) =>
-  a + ((s.savedMs ?? endOf(s)) > by || before(s, from) ? 0 : Math.min(s.minutes, Math.max(0, Math.floor((Math.min(endOf(s), to) - Math.max(s.startMs, from)) / 60000)))), 0);
+// asOf: corrections made after it don't count either.
+export const minutesIn = (data, uid, from, to, by = Infinity, asOf = by) => sessionsOf(data, uid).reduce((a, s) =>
+  a + ((s.savedMs ?? endOf(s)) > by || before(s, from) ? 0 : counted(s, from, to, asOf)), 0);
 
 /* ---------- knockout: Sunday 6 PM, up to 16 people with enough base points, 24-hour rounds ----------
    Any number from 2 to 16 works: the bracket is the next of 2, 4, 8 or 16, and the empty places go to the people with the most
@@ -253,8 +263,9 @@ export function koStart(ms) {
 export function koPoints(data, uid, from, to, nowMs) {
   let p = 0; const fair = to >= FAIR_FROM, by = fair ? to + KO_WAIT_MS : to;
   for (const s of sessionsOf(data, uid)) if (s.startMs >= from && s.startMs < to && s.startMs <= nowMs && !(fair && (s.savedMs ?? endOf(s)) > by))
-    p += ptsFor(fair ? { ...s, minutes: Math.min(s.minutes, Math.floor((to - s.startMs) / 60000)) } : s);
-  // A deduction made after the round was final changes nothing in it.
+    p += ptsFor({ ...s, minutes: fair ? Math.min(minAt(s, by), Math.floor((to - s.startMs) / 60000)) : minAt(s, by) });
+  // Points given or taken off after the round was final change nothing in it.
+  for (const x of givesOf(data)) if (x.uid === uid && x.at >= from && x.at < to && x.made <= Math.min(nowMs, by)) p += x.pts;
   for (const x of cutsOf(data)) if (x.uid === uid && x.at >= from && x.at < to && x.made <= Math.min(nowMs, by)) p = Math.max(0, p - x.pts);
   const a = data.active?.[uid];
   if (a && a.startMs >= from && a.startMs < to && nowMs < by)
@@ -367,16 +378,20 @@ export function inKnockout(data, uid, nowMs) {
 /* ---------- flights ---------- */
 // A rival has to be someone who studies: at least one session in the 7 days before the booking.
 export const studiedLately = (data, uid, ms) => sessionsOf(data, uid).some(s => endOf(s) <= ms && endOf(s) > ms - RIVAL_DAYS * DAY);
-// The end of the session in which the flight's hours were full, or 0 while it is still in the air.
+// The moment the flight's hours were full: the end of a session, or a correction by the admin. 0 while it is still in the air.
 function arrival(data, f) {
-  let m = 0;
-  for (const s of sessionsOf(data, f.uid).sort((a, b) => a.startMs - b.startMs)) { if (before(s, f.from)) continue; m += Math.min(s.minutes, Math.max(0, Math.floor((endOf(s) - Math.max(s.startMs, f.from)) / 60000))); if (m >= f.need) return endOf(s); }
+  let m = 0; const steps = [];
+  for (const s of sessionsOf(data, f.uid)) if (!before(s, f.from)) {
+    let n = 0;
+    for (const at of [endOf(s), ...(s.was || []).map(w => w.until)]) { const x = counted(s, f.from, Infinity, at); steps.push([at, x - n]); n = x; }
+  }
+  for (const [at, n] of steps.sort((a, b) => a[0] - b[0])) { m += n; if (m >= f.need) return at; }
   return 0;
 }
 // Minutes still missing for the ticket to the next new city. Hours beyond a ticket carry over to the one after it.
 function ticket(data, t, uid, at) {
   const city = t.stamps.length + 1; if (city >= ROUTE.length) return { left: Infinity, need: 0, done: true };
-  const need = ticketHours(data, city, at) * 60; return { left: Math.max(0, need - (minutesIn(data, uid, 0, at) + WELCOME_MIN - t.spent)), need };
+  const need = ticketHours(data, city, at) * 60; return { left: Math.max(0, need - (minutesIn(data, uid, 0, at, Infinity, at) + WELCOME_MIN - t.spent)), need };
 }
 // Where someone is, what they are flying, and how far the next ticket is. seen: the furthest city on the route they have been to.
 export function journey(data, c, uid) {
@@ -391,6 +406,25 @@ export function km(a, b) {
 
 // { uid, pts, at: the moment of the study it is about, made: when the admin did it }
 export const cutsOf = data => list(data.meta?.cuts).filter(x => x.uid && x.pts > 0 && x.pts <= 1000 && x.at > 0 && x.made > 0);
+// Points the admin gave, in the same shape. Kept apart from the cuts, so a page that was opened before this existed ignores them.
+export const givesOf = data => list(data.meta?.gives).filter(x => x.uid && x.pts > 0 && x.pts <= GIVE_MAX && x.at > 0 && x.made > 0);
+// Minutes the admin added to a session or took off it: { uid, at: the start of the session, min: -179 to 60, made }
+export const fixesOf = data => list(data.meta?.fixes).filter(x => x.uid && Number.isInteger(x.min) && x.min && x.min <= FIX_MAX && x.min > -MAX_MIN && x.at > 0 && x.made > 0);
+export const GIVE_MAX = 100, FIX_MAX = 60;
+// The sessions with those corrections in them. What is saved never changes: "was" keeps the earlier minutes and until when they held.
+export function withFixes(sessions, meta) {
+  const by = {}; for (const x of fixesOf({ meta }).sort((a, b) => a.made - b.made || (a.id < b.id ? -1 : 1))) (by[x.uid + ":" + x.at] ||= []).push(x);
+  return sessions.map(s => {
+    const fixes = by[s.uid + ":" + s.startMs]; if (!fixes) return s;
+    let minutes = s.minutes; const was = [];
+    for (const x of fixes) { was.push({ until: x.made, minutes }); minutes = Math.min(MAX_MIN, Math.max(1, minutes + x.min)); }
+    return { ...s, minutes, was };
+  });
+}
+// Everything the admin corrected for someone (or for all), newest first: { id, kind: "cuts" | "gives" | "fixes", uid, n: with its sign, unit, at, made }
+export const corrections = (data, uid, since = 0) => [
+  ...cutsOf(data).map(x => ({ ...x, kind: "cuts", n: -x.pts, unit: "point" })), ...givesOf(data).map(x => ({ ...x, kind: "gives", n: x.pts, unit: "point" })), ...fixesOf(data).map(x => ({ ...x, kind: "fixes", n: x.min, unit: "minute" }))
+].filter(x => (!uid || x.uid === uid) && x.at >= since).sort((a, b) => b.made - a.made);
 
 /* ---------- everything ---------- */
 export function compute(data, nowMs) {
@@ -403,14 +437,15 @@ export function compute(data, nowMs) {
   // Points the admin took off for a mistake, like a timer left on. They leave the day of that study, but only count as gone from the moment
   // they were taken: a bet or duel from before that keeps its stake.
   for (const x of cutsOf(data)) if (x.made <= nowMs) bonus(x.uid, x.made, dayKey(x.at), -x.pts, "cut", x.id);
+  for (const x of givesOf(data)) if (x.made <= nowMs) bonus(x.uid, x.made, dayKey(x.at), x.pts, "gift", x.id);
 
   /* sessions, shop, comeback */
   const buys = list(data.buys).filter(b => b.atMs).sort((a, b) => a.atMs - b.atMs);
   const wallet = {}, buyOk = {}, teamWeek = {}, boosted = {};
-  const W = u => wallet[u] || (wallet[u] = { min: 0, spent: 0, shields: [], boosters: [] });
+  const W = u => wallet[u] || (wallet[u] = { min: 0, spent: 0, shields: [], boosters: [], fixed: [] });
   // A buy only counts if the coins were there when it was made, so a forged buy does nothing.
   const applyBuy = b => {
-    const w = W(b.uid), c = Math.floor(w.min / COIN_MIN) - w.spent, cost = ruleAt(data, b.atMs);
+    const w = W(b.uid), c = Math.floor((w.min + w.fixed.reduce((a, s) => a + minAt(s, b.atMs) - s.minutes, 0)) / COIN_MIN) - w.spent, cost = ruleAt(data, b.atMs);
     if (b.item === "shield" && b.cost === cost.shield && c >= b.cost && !w.shields.some(x => !x.used)) { w.spent += b.cost; w.shields.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
     if (b.item === "booster" && b.cost === cost.booster && c >= b.cost && !w.boosters.some(x => !x.used || startOfWeek(x.atMs) === startOfWeek(b.atMs))) { w.spent += b.cost; w.boosters.push({ atMs: b.atMs, used: null }); buyOk[b.id] = true; }
   };
@@ -437,7 +472,7 @@ export function compute(data, nowMs) {
     x.min += s.minutes; x.pts += base + extra;
     if (x.min >= x.goal && !x.longAt) x.longAt = endOf(s);
     if (kind === "booster") x.boost += extra;
-    w.min += s.minutes;
+    w.min += s.minutes; if (s.was) w.fixed.push(s);
     add(s.uid, endOf(s), base + extra, k);
     const surprise = surpriseFor(s);
     if (surprise) bonus(s.uid, endOf(s), k, surprise, "surprise", s.id);
@@ -446,7 +481,7 @@ export function compute(data, nowMs) {
       const r = ruleAt(data, startOfDay(s.startMs)), lo = r.longDay * 60, over = Math.min(x.min, lo + r.longMax * 60) - Math.max(x.min - s.minutes, lo);
       if (over > 0) bonus(s.uid, endOf(s), k, base * over / s.minutes, "long", s.id);
     }
-    if (tid) { const tw = teamWeek[ws] || (teamWeek[ws] = {}); tw[tid] = (tw[tid] || 0) + base + extra; }
+    if (tid) { const tw = teamWeek[ws] || (teamWeek[ws] = {}); tw[tid] = (tw[tid] || 0) + (s.was ? ptsFor({ ...s, minutes: s.was[0].minutes }) : base) + extra; } // without corrections, so nobody's comeback bonus changes afterwards
   }
   while (bi < buys.length) applyBuy(buys[bi++]);
 
@@ -541,7 +576,10 @@ export function compute(data, nowMs) {
     pointsAt(data, ledger[uid], at) - riding(data, holds, uid, at);
   // One challenge at a time (D-104): a duel and a study together never count the same study twice.
   const busy = (uid, at) => at >= BALANCE_FROM && Object.values(duelResults).some(r => at < r.to && (r.fromUid === uid || r.toUid === uid));
-  const covers = (uid, stake, at) => balanceAt(uid, at) >= stake - 1e-9;
+  // Minutes taken off later, from them or a teammate (the quest), must not undo a stake they could cover when they put it up.
+  const lowered = asc.filter(s => s.was && s.minutes < Math.max(...s.was.map(w => w.minutes)));
+  const later = (uid, at) => lowered.some(s => endOf(s) <= at && s.was.at(-1).until > at && (s.uid === uid || (teamOf(data, uid, at)?.[1].members || []).includes(s.uid)));
+  const covers = (uid, stake, at) => balanceAt(uid, at) >= stake - 1e-9 || later(uid, at);
   const staked = [
     ...list(data.duels).filter(d => d.status === "accepted" && d.acceptedAtMs && d.kind !== "team").map(x => ({ type: "duel", at: x.acceptedAtMs, x })),
     ...list(data.together).filter(t => t.status === "accepted" && t.acceptedAtMs).map(x => ({ type: "together", at: x.acceptedAtMs, x })),
@@ -581,11 +619,11 @@ export function compute(data, nowMs) {
       const stake = fair ? togetherPay(data, need, from) : x.stake, win = fair ? stake : togetherBonus(need) + stake;
       const paid = new Set(members.filter(u => covers(u, stake, from)));
       const inWin = st => st >= from - MAX_MIN * 60000 && st <= from + START_WIN;
-      const after = s => s.startMs + s.minutes * 60000 - Math.max(s.startMs, from);
+      const after = s => s.startMs + minAt(s, end) * 60000 - Math.max(s.startMs, from);
       const rows = members.map(u => {
         const mine = asc.filter(s => s.uid === u && inWin(s.startMs) && s.startMs <= nowMs);
         const done = mine.find(s => after(s) >= need * 60000 - 60000);
-        const early = mine.find(s => s.startMs + s.minutes * 60000 > from && after(s) < need * 60000 - 60000);
+        const early = mine.find(s => s.startMs + minAt(s, end) * 60000 > from && after(s) < need * 60000 - 60000);
         const a = data.active?.[u], live = a && inWin(a.startMs);
         const state = done ? "done" : live ? "live" : early ? "quit" : nowMs > from + START_WIN ? "missed" : "waiting";
         return { uid: u, state, startMs: live ? Math.max(a.startMs, from) : 0, doneAt: done ? Math.max(done.startMs, from) + need * 60000 : 0 };
@@ -607,7 +645,7 @@ export function compute(data, nowMs) {
       let m = 0, wonAt = 0;
       for (const s of asc) if (s.uid === x.uid && s.startMs >= at && s.startMs < end && s.startMs <= nowMs) {
         if (fair && (s.savedMs ?? endOf(s)) > final) continue;
-        m += fair ? Math.min(s.minutes, Math.floor((end - s.startMs) / 60000)) : s.minutes;
+        m += fair ? Math.min(minAt(s, final), Math.floor((end - s.startMs) / 60000)) : minAt(s, final);
         if (!wonAt && m >= x.hours * 60) wonAt = endOf(s);
       }
       const won = !!wonAt, over = nowMs >= final;
@@ -660,7 +698,7 @@ export function shop(c, uid) {
   const w = c.wallet[uid] || { min: 0, spent: 0, shields: [], boosters: [] };
   const ws = startOfWeek(c.nowMs);
   return {
-    coins: Math.floor(w.min / COIN_MIN) - w.spent,
+    coins: Math.max(0, Math.floor(w.min / COIN_MIN) - w.spent),
     shield: w.shields.filter(x => !x.used).length,
     booster: w.boosters.filter(x => !x.used).length,
     boughtBoosterThisWeek: w.boosters.some(x => startOfWeek(x.atMs) === ws)

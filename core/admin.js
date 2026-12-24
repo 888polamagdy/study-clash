@@ -1,45 +1,76 @@
 // Parts of the Admin page, the same on the laptop and the phone.
 
-// Take points off someone, for one session, by typing the number. For a timer that was left on by accident.
-// The session itself is never changed, so hours, streak and coins stay; the points come back with "Give back".
-import { SETTINGS, NORMAL, ROUTE, km, settingOk, ruleAt, BALANCE_FROM, round, cutsOf, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
+// Fix a mistake: add or take off minutes of one session, take points off a session, or give points for a day. Every fix is a line of its own
+// next to the study record, which is never changed, so "Undo" always brings back what was there.
+import { SETTINGS, NORMAL, ROUTE, km, settingOk, ruleAt, BALANCE_FROM, round, corrections, GIVE_MAX, FIX_MAX, MAX_MIN, ptsFor, totals, startOfDay, addDays, startOfWeek } from "./rules.js";
 
 const el = (tag, cls = "", text = "") => { const e = document.createElement(tag); e.className = cls; e.textContent = text; return e; };
 const field = (label, x, id) => { const l = el("label", "cutf"); x.id = id; l.append(el("span", "", label), x); return l; };
 const pts = n => String(Math.round(n * 10) / 10), one = n => `${pts(n)} point${Math.round(n * 10) === 10 ? "" : "s"}`;
+const mins = n => `${n} minute${n === 1 ? "" : "s"}`;
+const FIX = { // [in the list, the number's label, the button, done]
+  add: ["Add minutes", "Minutes to add", "Add minutes"], less: ["Take minutes off", "Minutes to take off", "Take minutes off"],
+  give: ["Give points", "Points to give", "Give points"], cut: ["Take points off", "Points to take off", "Take points off"]
+};
 export function createCuts({ box, S, D, calc, now, nameOf, day, ask, act, toast, main = "btn pri", plain = "btn" }) {
-  const who = el("select"), which = el("select"), num = el("input"), go = el("button", main, "Take points off"), note = el("p", "muted small"), form = el("form", "cutform"), list = el("div", "cutlist");
-  Object.assign(num, { type: "text", inputMode: "decimal", autocomplete: "off", maxLength: 6, placeholder: "0" }); go.type = "submit"; note.setAttribute("role", "status");
-  form.append(field("Who", who, "cutWho"), field("Which session", which, "cutWhich"), field("Points to take off", num, "cutPts"), go);
-  box.replaceChildren(el("p", "muted small", "For a timer that was left on by mistake. Pick the person and the session, then type how many points to remove."), form, note, list);
+  const who = el("select"), what = el("select"), which = el("select"), num = el("input"), go = el("button", main), note = el("p", "muted small"), form = el("form", "cutform"), list = el("div", "cutlist");
+  Object.assign(num, { type: "text", autocomplete: "off", maxLength: 6, placeholder: "0" }); go.type = "submit"; note.setAttribute("role", "status");
+  const whichF = field("Which session", which, "cutWhich"), numF = field("", num, "cutPts");
+  form.append(field("Who", who, "cutWho"), field("What to fix", what, "cutWhat"), whichF, numF, go);
+  box.replaceChildren(el("p", "muted small", "For a timer stopped too early or left on, or points that went wrong. Every fix can be undone."), form, note, list);
 
   const from = () => addDays(startOfWeek(now()), -7); // this week and last week
   const theirs = () => S.sessions.filter(s => s.uid === who.value && s.startMs >= from()).sort((a, b) => b.startMs - a.startMs).slice(0, 20);
+  // Points are given for a day: today counts from this moment, an earlier day from its noon.
+  const dates = () => { const out = []; for (let d = startOfDay(now()); d >= from(); d = addDays(d, -1)) out.push(d); return out; };
+  const date = d => day(d).split(",").slice(0, 2).join(","), noon = d => d === startOfDay(now()) ? Math.round(now()) : (d + addDays(d, 1)) / 2;
   // Never more than the person has on that day, so nobody goes below zero.
-  const most = s => { const d = startOfDay(s.startMs); return Math.max(0, Math.floor(totals(calc(), s.uid, d, addDays(d, 1)).pts * 10) / 10); };
+  const has = s => { const d = startOfDay(s.startMs); return Math.max(0, Math.floor(totals(calc(), s.uid, d, addDays(d, 1)).pts * 10) / 10); };
+  const most = (k, s) => k === "give" ? GIVE_MAX : k === "cut" ? has(s) : k === "add" ? Math.min(FIX_MAX, MAX_MIN - s.minutes) : s.minutes - 1;
+  const typed = k => { const n = Number(num.value.trim().replace(",", ".")); return k === "add" || k === "less" ? n : Math.round(n * 10) / 10; };
   const options = (sel, rows) => { const key = JSON.stringify(rows); if (sel._key === key) return; const v = sel.value; sel._key = key; sel.replaceChildren(...rows.map(([k, t]) => { const o = el("option", "", t); o.value = k; return o; })); if (rows.some(r => r[0] === v)) sel.value = v; };
+  const say = x => x.unit === "minute" ? mins(Math.abs(x.n)) : one(Math.abs(x.n));
+  // What would be fixed now: { k, s: the session, at }, or null when there is nothing to pick.
+  const pick = () => { const k = what.value; if (k === "give") return who.value ? { k, at: noon(Number(which.value)) } : null; const s = theirs().find(x => x.id === which.value); return s ? { k, s, at: s.startMs } : null; };
+  function tell() {
+    const p = pick(), n = p ? typed(p.k) : 0, name = nameOf(who.value);
+    if (!p) return note.textContent = `${name} has no sessions this week or last week. You can still give points.`;
+    if (p.k === "give") return note.textContent = `Up to ${GIVE_MAX} points at once. They count for that day, for the team and for the knockout. Hours don't change.`;
+    if (p.k === "cut") return note.textContent = `That session gave ${one(ptsFor(p.s))}. ${name} has ${pts(has(p.s))} on that day. Only points go down: hours, streak and coins stay.`;
+    const top = most(p.k, p.s), to = p.s.minutes + (p.k === "add" ? n : -n);
+    note.textContent = Number.isInteger(n) && n > 0 && n <= top
+      ? `The session goes from ${p.s.minutes} to ${mins(to)}, about ${one(Math.abs(ptsFor({ ...p.s, minutes: to }) - ptsFor(p.s)))} ${p.k === "add" ? "more" : "less"}. Hours, streak, coins and travel follow. Duels and knockout rounds that are over stay as they are.`
+      : top > 0 ? `That session is ${mins(p.s.minutes)}. You can ${p.k === "add" ? "add" : "take off"} up to ${top}.` : p.k === "add" ? `That session already has ${MAX_MIN} minutes, the most there can be.` : "That session is only 1 minute long.";
+  }
   function draw() {
     options(who, Object.keys(S.users).sort((a, b) => nameOf(a).localeCompare(nameOf(b))).map(u => [u, nameOf(u)]));
-    const all = theirs(); options(which, all.map(s => [s.id, `${day(s.startMs)}, ${s.minutes} min`]));
-    const s = all.find(x => x.id === which.value);
-    which.disabled = num.disabled = go.disabled = !s;
-    note.textContent = s ? `That session gave ${one(ptsFor(s))}. ${nameOf(s.uid)} has ${pts(most(s))} on that day. Only points go down: hours, streak and coins stay.` : "No sessions this week or last week.";
-    const cuts = cutsOf(S).filter(x => S.users[x.uid]).sort((a, b) => b.made - a.made).slice(0, 8);
-    list.replaceChildren(...cuts.map(x => {
-      const row = el("div", "cutrow"), back = el("button", plain, "Give back"), t = el("div", "grow"); t.append(el("b", "", `${nameOf(x.uid)}, ${one(x.pts)} off`), el("small", "", `For ${day(x.at)}`)); back.type = "button";
-      back.onclick = async () => { if (await ask(`Give ${one(x.pts)} back to ${nameOf(x.uid)}?`) && await act(D.undoCut(x.id))) toast("Points given back"); };
+    options(what, Object.entries(FIX).map(([k, x]) => [k, x[0]]));
+    const k = what.value;
+    options(which, k === "give" ? dates().map((d, i) => [String(d), i ? date(d) : "Today"]) : theirs().map(s => [s.id, `${day(s.startMs)}, ${s.minutes} min`]));
+    whichF.firstChild.textContent = k === "give" ? "Which day" : "Which session"; numF.firstChild.textContent = FIX[k][1]; go.textContent = FIX[k][2]; num.inputMode = k === "add" || k === "less" ? "numeric" : "decimal";
+    const p = pick(); which.disabled = !which.options.length; num.disabled = go.disabled = !p || (p.s && most(k, p.s) <= 0); tell();
+    list.replaceChildren(...corrections(S).filter(x => S.users[x.uid]).slice(0, 8).map(x => {
+      const row = el("div", "cutrow"), back = el("button", plain, "Undo"), t = el("div", "grow"), title = `${nameOf(x.uid)}, ${say(x)} ${x.n > 0 ? x.unit === "minute" ? "added" : "given" : "off"}`;
+      t.append(el("b", "", title), el("small", "", `For ${x.kind === "gives" ? date(x.at) : day(x.at)}`)); back.type = "button"; back.setAttribute("aria-label", `Undo: ${title}`);
+      back.onclick = async () => { if (await ask(`Undo this? ${title}.`) && await act(D.undoCorrection(x.kind, x.id))) toast("Undone"); };
       row.append(t, back); return row;
     }));
   }
-  who.onchange = which.onchange = draw;
+  who.onchange = which.onchange = draw; num.oninput = tell; what.onchange = () => { num.value = ""; draw(); };
   form.onsubmit = async e => {
     e.preventDefault();
-    const s = theirs().find(x => x.id === which.value), n = Math.round(Number(num.value.trim().replace(",", ".")) * 10) / 10; if (!s) return;
-    if (!(n > 0)) return toast("Type how many points to take off.");
-    if (n > most(s)) return toast(`${nameOf(s.uid)} has ${one(most(s))} on that day. Type ${pts(most(s))} or less.`);
-    if (!(await ask(`Take ${one(n)} off ${nameOf(s.uid)}?`)) || n > most(s)) return;
+    const p = pick(); if (!p) return;
+    const { k, s, at } = p, uid = who.value, name = nameOf(uid), n = typed(k), time = k === "add" || k === "less", unit = time ? mins : one, top = most(k, s);
+    if (!(n > 0) || (time && !Number.isInteger(n))) return toast(time ? "Type a whole number of minutes." : "Type how many points.");
+    if (n > top) return toast(k === "cut" ? `${name} has ${one(top)} on that day. Type ${pts(top)} or less.` : `Type ${top} or less.`);
+    const [q, did, run] = {
+      add: [`Add ${unit(n)} to this session of ${name}?`, `${unit(n)} added for ${name}`, () => D.fixMinutes(uid, n, at)], less: [`Take ${unit(n)} off this session of ${name}?`, `${unit(n)} taken off ${name}`, () => D.fixMinutes(uid, -n, at)],
+      give: [`Give ${unit(n)} to ${name}?`, `${unit(n)} given to ${name}`, () => D.givePoints(uid, n, at)], cut: [`Take ${unit(n)} off ${name}?`, `${unit(n)} taken off ${name}`, () => D.cutPoints(uid, n, at)]
+    }[k];
+    if (!(await ask(q))) return;
+    const fresh = s && S.sessions.find(x => x.id === s.id); if (s && (!fresh || n > most(k, fresh))) return toast("Something changed in between. Look at it again."); // the data can move while the question is open
     go.disabled = true;
-    if (await act(D.cutPoints(s.uid, n, s.startMs))) { num.value = ""; toast(`${one(n)} taken off ${nameOf(s.uid)}`); }
+    if (await act(run())) { num.value = ""; toast(did); }
     draw();
   };
   return draw;
