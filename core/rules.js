@@ -80,22 +80,36 @@ const nextDayKey = k => new Date(Date.parse(k + "T00:00:00Z") + DAY).toISOString
 
 // The fairer rules (D-68) count for everything that starts from this day on. What was finished before keeps its points.
 export const FAIR_FROM = cairoMs(2026, 12, 23);
-// From this Sunday on every week starts at zero points, with new teams of two.
+// From this Sunday on points start again at zero, with new teams of two: every week, or every 2 to 4 weeks if the admin says so.
 export const WEEK_FROM = cairoMs(2026, 12, 27);
-// Where the points of a week begin; before that everything counts together.
-const freshFrom = ms => { const w = startOfWeek(ms); return w >= WEEK_FROM ? w : 0; };
-// A duel begins the moment it is accepted. Unless the admin sets other times (ruleAt) that is at any hour, for 24 hours. It never runs into a new week: points and teams change then, so
-// it ends on Saturday at midnight at the latest, and none begins in that last hour. The result is final an hour after the end: a timer still
+// The stretch between two restarts: { from, to, weeks, n }, always from a Sunday to a Sunday. How long one lasts is what the admin's number said
+// when it began, so a change waits for the next restart and never touches points people already have. Before WEEK_FROM it is simply the week.
+const ROUNDS = new WeakMap(), PLAIN = {};
+export function round(data, ms) {
+  if (ms < WEEK_FROM) { const from = startOfWeek(ms); return { from, to: addDays(from, 7), weeks: 1, n: -1 }; }
+  const src = data?.meta?.rules, key = src && typeof src === "object" ? src : PLAIN; let all = ROUNDS.get(key); if (!all) ROUNDS.set(key, all = []);
+  while (!all.length || all[all.length - 1].to <= ms) { const from = all.length ? all[all.length - 1].to : WEEK_FROM, weeks = ruleAt(data, from).resetWeeks; all.push({ from, to: addDays(from, 7 * weeks), weeks, n: all.length }); }
+  let i = all.length - 1; while (all[i].from > ms) i--;
+  return all[i];
+}
+// "every Sunday", "every 2 weeks": what the admin's number says now.
+export const restarts = (data, ms) => { const n = ruleAt(data, ms).resetWeeks; return n === 1 ? "every Sunday" : `every ${n} weeks, on a Sunday`; };
+// When the next pairs come: "on Sunday", or the date when that is further away.
+export const nextTeams = (data, ms) => { const r = round(data, ms); return r.weeks === 1 ? "on Sunday" : "on " + new Date(r.to).toLocaleDateString("en-GB", { timeZone: "Africa/Cairo", weekday: "long", day: "numeric", month: "long" }); };
+export const roundName = weeks => weeks === 1 ? "this week" : `these ${weeks} weeks`;
+// Where the points of now begin; before WEEK_FROM everything counts together.
+const freshFrom = (data, ms) => ms >= WEEK_FROM ? round(data, ms).from : 0;
+// A duel begins the moment it is accepted. Unless the admin sets other times (ruleAt) that is at any hour, for 24 hours. It never runs past a restart (round): points and teams change then, so
+// it ends on that Saturday at midnight at the latest, and none begins in that last hour. The result is final an hour after the end: a timer still
 // running can be saved, anything saved later no longer counts. Duels accepted before DUEL_FREE_FROM keep the old times: 10 PM, final at 1 AM.
 export const DUEL_FREE_FROM = cairoMs(2026, 12, 24, 12);
-const weekEnd = ms => addDays(startOfWeek(ms), 7);
 // Numbers the admin can change on the Admin page: [normal, lowest, highest, step]. meta/settings.rules holds one line per change:
 // { from, and what changed }. Everything goes by the numbers of the moment it began, so a change never touches what is past or running.
 // t1 to t5: study hours for the ticket to that city. Flight times aren't here: they are the real ones.
 export const SETTINGS = {
   duelOpen: [0, 0, 23, 1], duelClose: [0, 0, 23, 1], duelHours: [24, 1, 48, 1], duelMin: [30, 5, 180, 5],
   t1: [50, 1, 500, 1], t2: [100, 1, 500, 1], t3: [100, 1, 500, 1], t4: [100, 1, 500, 1], t5: [100, 1, 500, 1],
-  flightPts: [15, 0, 200, 1],
+  flightPts: [15, 0, 200, 1], resetWeeks: [1, 1, 4, 1],
   questPts: [30, 0, 200, 1], koPrize: [20, 0, 200, 1], masterPrize: [50, 0, 200, 1], streakMin: [30, 5, 180, 5], togetherMax: [2, 1, 10, 1],
   shield: [30, 1, 500, 1], booster: [50, 1, 500, 1], filmDays: [1, 1, 7, 1]
 };
@@ -118,12 +132,12 @@ export const hourName = h => h === 0 ? "midnight" : h === 12 ? "noon" : `${h % 1
 export const duelLength = (data, ms) => { const h = ruleAt(data, ms).duelHours; return `${h} hour${h === 1 ? "" : "s"}`; };
 // Why no duel can begin right now, or "".
 export function duelsClosed(data, ms) {
-  if (ms >= weekEnd(ms) - HOUR) return "The week ends at midnight. You can start a new duel after that.";
+  if (ms >= round(data, ms).to - HOUR) return "Points start again at midnight. You can start a new duel after that.";
   const { duelOpen: open, duelClose: close } = ruleAt(data, ms), h = cairoParts(ms).hour;
   return open === close || (open < close ? h >= open && h < close : h >= open || h < close) ? "" : `Duels open at ${hourName(open)}.`;
 }
 const duelTimes = (data, from) => {
-  if (from >= DUEL_FREE_FROM) { const to = Math.min(from + ruleAt(data, from).duelHours * HOUR, weekEnd(from)); return { to, final: to + DUEL_SAVE_MS }; }
+  if (from >= DUEL_FREE_FROM) { const to = Math.min(from + ruleAt(data, from).duelHours * HOUR, round(data, from).to); return { to, final: to + DUEL_SAVE_MS }; }
   const to = atHour(from, 22); return { to, final: from >= FAIR_FROM ? to + FLIGHT_WAIT_MS : to };
 };
 // An invite can be answered for a day.
@@ -167,19 +181,19 @@ function setup(data, ms) {
   if (!p) return { teams: data.oldTeams || data.teams || {}, quest: data.meta?.questHours || QUEST_HOURS, season: data.meta?.seasonStartMs || 0, ko: data.meta?.koPoints || KO_QUALIFY };
   return { teams: Object.fromEntries(Object.entries(p.teams || {}).map(([id, members]) => [id, { members }])), quest: p.quest || QUEST_HOURS, season: p.season || 0, ko: p.ko || KO_QUALIFY };
 }
-/* The week's teams of two. Every device works out the same ones from the people and the date, so nobody has to press anything on Sunday.
-   Everyone sits around a table and moves one place each week: a new teammate every time until you have had them all. With an odd number
-   one team has three. Someone who joins during the week is paired with the next one who does, so no finished pair is ever broken up. */
+/* The teams of two, from one restart to the next. Every device works out the same ones from the people and the date, so nobody has to press
+   anything on Sunday. Everyone sits around a table and moves one place each time: a new teammate every time until you have had them all. With an odd number
+   one team has three. Someone who joins in between is paired with the next one who does, so no finished pair is ever broken up. */
 const hash = t => { let h = 2166136261; for (const c of t) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 const PAIRS = new WeakMap();
 function pairs(data, ms) {
-  const ws = startOfWeek(ms), gone = data.meta?.gone || {}, came = data.meta?.came || {}, users = data.users || {};
-  const mark = ws + ":" + Object.keys(users).length + ":" + Object.keys(gone).length; let keep = PAIRS.get(users); if (!keep) PAIRS.set(users, keep = {});
+  const { from: ws, to: we, n: turn } = round(data, ms), gone = data.meta?.gone || {}, came = data.meta?.came || {}, users = data.users || {};
+  const mark = ws + ":" + we + ":" + turn + ":" + Object.keys(users).length + ":" + Object.keys(gone).length; let keep = PAIRS.get(users); if (!keep) PAIRS.set(users, keep = {});
   const groups = keep[mark] ||= (() => {
     const all = [...Object.entries(users).map(([u, x]) => [u, x.createdAtMs || 0]), ...Object.entries(gone).filter(([u, at]) => at > ws && !users[u]).map(([u]) => [u, came[u] || 0])];
-    const old = all.filter(x => x[1] < ws).map(x => x[0]).sort((a, b) => hash(a) - hash(b) || (a < b ? -1 : 1)), late = all.filter(x => x[1] >= ws && x[1] < ws + 7 * DAY + HOUR).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), out = [];
+    const old = all.filter(x => x[1] < ws).map(x => x[0]).sort((a, b) => hash(a) - hash(b) || (a < b ? -1 : 1)), late = all.filter(x => x[1] >= ws && x[1] < we + HOUR).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)), out = [];
     if (old.length > 1) {
-      const ring = old.length % 2 ? [...old, null] : old, n = ring.length - 1, r = Math.round((ws - WEEK_FROM) / (7 * DAY)) % n; let single = null;
+      const ring = old.length % 2 ? [...old, null] : old, n = ring.length - 1, r = turn % n; let single = null;
       for (let i = 0; i <= (n - 1) / 2; i++) { const two = i ? [ring[(r + i) % n], ring[(r - i + n) % n]] : [ring[n], ring[r]]; two.includes(null) ? single = two.find(x => x) : out.push(two); }
       if (single) out[r % out.length].push(single);
     } else if (old.length) late.unshift([old[0], 0]);
@@ -197,8 +211,8 @@ export function remember(data, nowMs) {
   if (last && until - last < 10 * 60000 && startOfWeek(last) === startOfWeek(until) && koStart(last) === koStart(until) && !(data.sessions || []).some(s => endOf(s) > last)) return {};
   return { past: [...past, { until, teams: Object.fromEntries(Object.entries(data.oldTeams || data.teams || {}).map(([id, t]) => [id, t.members || []])), quest: m.questHours || QUEST_HOURS, season: m.seasonStartMs || 0, ko: m.koPoints || KO_QUALIFY }] };
 }
-// Team scores run from Sunday, or from the shuffle if there was one since.
-const scoreFrom = (data, ms) => { const ws = startOfWeek(ms), s = setup(data, ms).season; return s > ws && s <= ms ? s : ws; };
+// Team scores run from the last restart, or from the shuffle if there was one since.
+const scoreFrom = (data, ms) => { const ws = round(data, ms).from, s = setup(data, ms).season; return s > ws && s <= ms ? s : ws; };
 // Study minutes that fall between two moments. by: sessions saved after it don't count, so a flight's result can't change later.
 // A duel or a flight counts only sessions started after it began: with a session that was already running, a break could carry earlier study into it.
 const before = (s, from) => from >= FAIR_FROM && s.startMs < from;
@@ -493,7 +507,7 @@ export function compute(data, nowMs) {
   /* duels, study together and bets, in the order their stakes were put up */
   const duelResults = {}, togetherResults = {}, betResults = {}, holds = [];
   const balanceAt = (uid, at) =>
-    pointsAt(ledger[uid], at) - riding(holds, uid, at);
+    pointsAt(data, ledger[uid], at) - riding(data, holds, uid, at);
   const covers = (uid, stake, at) => balanceAt(uid, at) >= stake - 1e-9;
   const staked = [
     ...list(data.duels).filter(d => d.status === "accepted" && d.acceptedAtMs && d.kind !== "team").map(x => ({ type: "duel", at: x.acceptedAtMs, x })),
@@ -629,15 +643,15 @@ export function comebackNow(data, c, uid) {
   const tm = teamOf(data, uid, c.nowMs);
   return !!tm && c.lastBehind(c.nowMs, tm[0]);
 }
-// The points someone has at a moment: this week's only, and yesterday's duel still belongs to the week it was played in.
-function pointsAt(entries, at) { const f = freshFrom(at), k = f && dayKey(f); return (entries || []).reduce((a, e) => a + (e.at <= at && (!f || e.k >= k) ? e.pts : 0), 0); }
-function riding(holds, uid, at) { const f = freshFrom(at); return holds.reduce((a, h) => a + (h.uid === uid && h.from >= f && h.from <= at && h.to > at ? h.stake : 0), 0); }
+// The points someone has at a moment: since the last restart only, and yesterday's duel still belongs to the day it began.
+function pointsAt(data, entries, at) { const f = freshFrom(data, at), k = f && dayKey(f); return (entries || []).reduce((a, e) => a + (e.at <= at && (!f || e.k >= k) ? e.pts : 0), 0); }
+function riding(data, holds, uid, at) { const f = freshFrom(data, at); return holds.reduce((a, h) => a + (h.uid === uid && h.from >= f && h.from <= at && h.to > at ? h.stake : 0), 0); }
 // How many study-togethers someone has already won that day.
 const togetherWon = (results, uid, ms) => Object.values(results).filter(r => r.won && dayKey(r.from) === dayKey(ms) && r.rows.some(x => x.uid === uid)).length;
 // Points free to stake right now: what you have, less what is riding on open and sent challenges.
 // ignoreId leaves out the invite being answered.
 export function available(data, uid, nowMs, ignoreId, c = compute(data, nowMs)) {
-  const have = pointsAt(c.ledger[uid], nowMs), held = riding(c.holds, uid, nowMs);
+  const have = pointsAt(data, c.ledger[uid], nowMs), held = riding(data, c.holds, uid, nowMs);
   const sent = [...list(data.duels).filter(d => duelInvited(data, d, nowMs)), ...list(data.together).filter(t => t.status === "pending" && t.createdAtMs && dayKey(t.createdAtMs) === dayKey(nowMs))]
     .filter(x => x.id !== ignoreId && x.from === uid)
     .reduce((a, x) => a + x.stake, 0);

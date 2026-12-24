@@ -147,6 +147,7 @@ const currentStreak = uid => R.currentStreak(calc(), uid);
 const shop = uid => R.shop(calc(), uid);
 const comebackNow = uid => R.comebackNow(S, calc(), uid);
 const range = (period, base = now()) => R.range(period, base);
+const round = () => R.round(S, now()), big = s => s[0].toUpperCase() + s.slice(1); // points count from one restart to the next (rules.js, round)
 const playerRows = (from, to) => Object.keys(S.users).map(uid => ({ id: uid, name: nameOf(uid), ...totals(uid, from, to) }));
 function teamRows(from, to) {
   const f = Math.max(from || 0, seasonStart()) || null;
@@ -599,8 +600,8 @@ function render() {
   const h = new Date(now()).getHours();
   $("hello").textContent = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
   $("meName").textContent = nameOf(S.uid);
-  const [ws, we] = range("week");
-  tween($("balance"), totals(S.uid, ws, we).pts);
+  const rd = round(), per = R.roundName(rd.weeks);
+  tween($("balance"), totals(S.uid, rd.from, rd.to).pts); $("balance").nextElementSibling.textContent = per; $("balance").parentElement.title = `Your points ${per}`;
   const running = !!S.active[S.uid];
   $("startBtn").classList.toggle("hidden", running);
   $("stopBtn").classList.toggle("hidden", !running);
@@ -789,7 +790,7 @@ function renderChallenges() {
 
   // Team quest
   const q = $("quest"), mine = teamOf(S.uid), target = questHours();
-  if (!mine) q.replaceChildren(el("div", "muted", "You're not on a team yet. New teams come on Sunday."));
+  if (!mine) q.replaceChildren(el("div", "muted", `You're not on a team yet. New teams come ${R.nextTeams(S, now())}.`));
   else {
     const [tid, team] = mine, n = (team.members || []).length;
     const info = c.quests[tid + "@" + startOfWeek(now())];
@@ -873,7 +874,7 @@ function renderBet() {
 }
 
 function renderRanks() {
-  const [ws, we] = range("week");
+  const { from: ws, to: we, weeks } = round(), name = R.roundName(weeks); $("segPeriod").firstElementChild.textContent = big(name);
   const week = sortBy(teamRows(ws, we), "points"), lead = week[0];
   const left = Math.ceil((we - now()) / DAY);
   // Gold card: where your team stands this round and what it takes to climb.
@@ -883,7 +884,7 @@ function renderRanks() {
     const me = week[mi], ahead = week[mi - 1], pct = Math.round(100 * Math.max(0, me.pts) / Math.max(1, lead.pts));
     const bar = el("div", "gbar"), fill = el("i"); fill.style.width = (ahead ? pct : 100) + "%"; bar.append(fill);
     const a = el("div"), b = el("div");
-    a.append(el("b", "", fmtPts(me.pts)), el("span", "", "points this week"));
+    a.append(el("b", "", fmtPts(me.pts)), el("span", "", `points ${name}`));
     if (ahead && ahead.pts - me.pts < .05) b.append(el("b", "", "Level"), el("span", "", "with " + ahead.name));
     else if (ahead) b.append(el("b", "", fmtPts(ahead.pts - me.pts)), el("span", "", "to pass " + ahead.name));
     else b.append(el("b", "", `${left} day${left === 1 ? "" : "s"}`), el("span", "", "left, you lead"));
@@ -892,13 +893,13 @@ function renderRanks() {
     card.classList.remove("hidden");
   }
   $("roundBanner").textContent = mi >= 0 ? "" : lead && lead.pts > 0
-    ? `${lead.name} leads this week with ${fmtPts(lead.pts)} pts. ${left} day${left === 1 ? "" : "s"} left.`
+    ? `${lead.name} leads ${name} with ${fmtPts(lead.pts)} pts. ${left} day${left === 1 ? "" : "s"} left.`
     : `This round ends in ${left} day${left === 1 ? "" : "s"}. No points yet.`;
   $("roundBanner").classList.toggle("hidden", mi >= 0);
-  // Points and teams start again every Sunday, so a month is ranked by hours, and people only.
-  const month = S.period === "month", teams = S.view === "teams" && !month, [from, to] = range(month ? "month" : "week"); $("segView").classList.toggle("hidden", month);
+  // Points and teams start again within a month, so a month is ranked by hours, and people only.
+  const month = S.period === "month", teams = S.view === "teams" && !month, [from, to] = month ? range("month") : [ws, we]; $("segView").classList.toggle("hidden", month);
   const rows = sortBy(teams ? teamRows(from, to) : playerRows(from, to), month ? "hours" : "points");
-  const per = S.period === "month" ? "this month" : "this week";
+  const per = S.period === "month" ? "this month" : name;
   const myTeam = teamOf(S.uid);
   $("board").replaceChildren(...(rows.length ? rows.map((r, i) => {
     const mine = teams ? !!myTeam && myTeam[0] === r.id : r.id === S.uid;
@@ -911,13 +912,13 @@ function renderRanks() {
 
 function renderHistory() {
   const hist = [];
-  for (let w = 1; w <= 8; w++) {
-    const s = addDays(startOfWeek(now()), -7 * w), e = addDays(s, 7);
+  for (let w = 1, rd = round(); w <= 8; w++) {
+    rd = R.round(S, rd.from - 1); const { from: s, to: e, weeks } = rd;
     if (e <= seasonStart()) break;
     const t = sortBy(teamRows(s, e), "points")[0];
     if (!t || t.pts <= 0) continue;
     const p = sortBy(playerRows(s, e), "points")[0];
-    hist.push(item(null, `${t.name} won`, `Week of ${new Date(s).toLocaleDateString(undefined, { timeZone: TZ, day: "numeric", month: "short" })}, top player ${p.name}`, `${fmtPts(t.pts)} pts`));
+    hist.push(item(null, `${t.name} won`, `${weeks === 1 ? "Week" : `${weeks} weeks`} from ${new Date(s).toLocaleDateString(undefined, { timeZone: TZ, day: "numeric", month: "short" })}, top player ${p.name}`, `${fmtPts(t.pts)} pts`));
   }
   $("history").replaceChildren(...(hist.length ? hist : [el("div", "empty", "No finished rounds yet.")]));
 }
@@ -1037,7 +1038,7 @@ async function joinTogether(id, t) {
 }
 function renderTogether() {
   const box = $("together"), mine = teamOf(S.uid);
-  if (!mine) { box.replaceChildren(el("div", "muted", "You're not on a team yet. New teams come on Sunday.")); return; }
+  if (!mine) { box.replaceChildren(el("div", "muted", `You're not on a team yet. New teams come ${R.nextTeams(S, now())}.`)); return; }
   const [tid, team] = mine, members = team.members || [];
   if (members.length < 2) { box.replaceChildren(el("div", "muted", "You need a teammate for this.")); return; }
   const res = calc().togetherResults;
@@ -1153,7 +1154,7 @@ function renderAdmin() {
   (drawSettings ||= createSettings({ top: $("ruleTop"), box: $("ruleCards"), S, D, now, act, toast, main: "primary", plain: "" }))();
   // New pairs come by themselves every Sunday from 27 December, so there is nothing to set up here any more.
   const auto = now() >= R.WEEK_FROM, teamIds = Object.keys(S.teams); $("resetBtn").parentElement.classList.toggle("hidden", auto); $("addTeam").parentElement.classList.toggle("hidden", auto);
-  $("adminTeams").replaceChildren(...(auto ? [el("p", "muted small", "New teams of two every Sunday, by themselves."), ...teamIds.map(id => item(null, S.teams[id].name, ""))] : [...(teamIds.length ? teamIds.map(id => {
+  $("adminTeams").replaceChildren(...(auto ? [el("p", "muted small", `New teams of two ${R.restarts(S, now())}, by themselves.`), ...teamIds.map(id => item(null, S.teams[id].name, ""))] : [...(teamIds.length ? teamIds.map(id => {
     const t = S.teams[id];
     const ren = el("button", "", "Rename"), del = el("button", "", "Delete");
     ren.onclick = async () => { const n = await ask("Team name", t.name); if (n) act(D.renameTeam(id, n.slice(0, 24))); };

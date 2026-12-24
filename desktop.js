@@ -111,6 +111,8 @@ function calc() {
 }
 const totals = (uid, from, to) => R.totals(calc(), uid, from, to);
 const range = period => R.range(period === "day" ? "today" : period, now());
+// Points count from one restart to the next: a week, unless the admin made it longer (rules.js, round).
+const round = () => R.round(S, now());
 const byName = (a, b) => nameOf(a).localeCompare(nameOf(b));
 const everyone = () => Object.keys(S.users).sort(byName);
 // Last week's winner on points wears the crown everywhere.
@@ -747,10 +749,10 @@ function spark(uid) {
   return raw(`<svg class="sp" viewBox="0 0 104 26" aria-hidden="true"><path pathLength="1" d="${v.map((x, k) => `${k ? "L" : "M"}${(1 + k * 16.3).toFixed(1)} ${(23 - x / mx * 20).toFixed(1)}`).join(" ")}" fill="none" stroke="${colorOf(uid)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`);
 }
 function renderRanks() {
-  paint($("segPer"), [["day", "Today"], ["week", "This week"], ["month", "This month"]].map(([k, l]) => html`<button class="${S.per === k ? "on" : ""}" data-act="per" data-id="${k}" data-f="per${k}" aria-pressed="${S.per === k}">${l}</button>`));
+  paint($("segPer"), [["day", "Today"], ["week", R.roundName(round().weeks).replace("t", "T")], ["month", "This month"]].map(([k, l]) => html`<button class="${S.per === k ? "on" : ""}" data-act="per" data-id="${k}" data-f="per${k}" aria-pressed="${S.per === k}">${l}</button>`));
   paint($("segWho"), [["people", "People"], ["teams", "Teams"]].map(([k, l]) => html`<button class="${S.who === k ? "on" : ""}" data-act="who" data-id="${k}" data-f="who${k}" aria-pressed="${S.who === k}">${l}</button>`));
-  // Points start at zero every Sunday, so a month is ranked by hours, and people only: the teams change every week.
-  const [from, to] = range(S.per), month = S.per === "month"; $("segWho").hidden = month;
+  // Points and teams start again within a month, so a month is ranked by hours, and people only.
+  const [from, to] = S.per === "week" ? [round().from, round().to] : range(S.per), month = S.per === "month"; $("segWho").hidden = month;
   let items;
   if (S.who === "people" || month) items = everyone().map(u => ({ k: "p" + u, uid: u, name: nameOf(u), sub: teamName(u), ...totals(u, from, to), avs: av(u, 32) }));
   else items = Object.entries(S.teams).map(([id, t]) => {
@@ -771,17 +773,17 @@ function renderRanks() {
     return { k: x.k, cls: "rr" + (me ? " me" : "") + (x.tid ? " team" : ""), act: x.uid ? "person" : "", id: x.uid,
       body: html`<span class="num rk">${i + 1}</span>${x.avs}<span class="who"><b>${x.name}${x.uid ? crown(x.uid) : ""}</b><small class="muted">${x.sub}</small></span><span class="sparkbox">${x.uid ? html`${S.per !== "day" ? spark(x.uid) : ""}<span class="days7">${last7.map(d => { const m = calc().per[x.uid]?.days[dayKey(d)]?.min || 0, h = Math.min(100, Math.round(m / 2.4)); return html`<span class="${h > 47 ? "hot" : ""}" style="--h:${h}%">${m ? hm(m) : ""}</span>`; })}</span>` : ""}</span><span class="num r muted">${hm(x.min)} h</span><span class="num r pts">${month ? "" : Math.round(x.pts)}</span><span class="r">${comeback ? html`<span class="tag t-or">1.5×</span>` : me ? html`<span class="tag">You</span>` : ""}</span>` };
   }));
-  const empty = !items.length ? (S.who === "teams" ? "No teams yet. New ones come on Sunday." : "Nobody has joined yet.") : !any ? "No study in this period yet." : "";
+  const empty = !items.length ? (S.who === "teams" ? `No teams yet. New ones come ${R.nextTeams(S, now())}.` : "Nobody has joined yet.") : !any ? "No study in this period yet." : "";
   $("rEmpty").hidden = !empty; $("rEmpty").textContent = empty;
 }
 
 /* ---------- a person ---------- */
 function openPerson(uid) {
   openModal(nameOf(uid), box => {
-    const [ds, de] = range("today"), [ws, we] = range("week"), t = totals(uid, ds, de), w = totals(uid, ws, we), x = S.active[uid];
+    const [ds, de] = range("today"), [ws, we] = range("week"), t = totals(uid, ds, de), w = totals(uid, ws, we), rd = round(), x = S.active[uid];
     const days = [0, 1, 2, 3, 4, 5, 6].map(k => calc().per[uid]?.days[dayKey(addDays(ws, k))]?.min || 0), mx = Math.max(...days, 60);
     paint(box, html`<div class="person">${av(uid, 48)}<div><h2>${nameOf(uid)}</h2><div class="muted small">${teamName(uid)}. ${x ? (x.pausedAtMs ? "On a break" : `Studying ${x.subject} now`) : "Not studying right now"}</div></div></div>
-      <div class="three"><div><div class="muted small">Today</div><div class="num big">${hm(t.min)}</div></div><div><div class="muted small">This week</div><div class="num big">${hrs(w.min)} h</div></div><div><div class="muted small">Points</div><div class="num big">${Math.round(w.pts)}</div></div></div>
+      <div class="three"><div><div class="muted small">Today</div><div class="num big">${hm(t.min)}</div></div><div><div class="muted small">This week</div><div class="num big">${hrs(w.min)} h</div></div><div><div class="muted small">Points${rd.weeks > 1 ? `, ${R.roundName(rd.weeks)}` : ""}</div><div class="num big">${Math.round(totals(uid, rd.from, rd.to).pts)}</div></div></div>
       <div class="week low">${days.map((m, k) => html`<div class="${dayKey(addDays(ws, k)) === dayKey(now()) ? "t" : ""}"><i style="height:${m / mx * 80}%"></i>${DAYS[k]}</div>`)}</div>
       <div class="btns">${uid !== S.uid ? html`<button class="btn pri" data-act="duel" data-id="${uid}" data-f="duelB">Challenge to a duel</button>` : ""}<button class="btn" data-act="close" data-f="close">Close</button></div>`);
   }, true);
@@ -843,7 +845,7 @@ function duelCard() {
 /* ---------- team quest and bet ---------- */
 function questCard() {
   const team = teamOf(S.uid), target = questHours();
-  if (!team) return html`<h3>Team quest</h3><p class="lead">You're not on a team yet. New teams come on Sunday.</p>`;
+  if (!team) return html`<h3>Team quest</h3><p class="lead">You're not on a team yet. New teams come ${R.nextTeams(S, now())}.</p>`;
   const [tid, t] = team, members = t.members || [], info = calc().quests[tid + "@" + startOfWeek(now())];
   const rows = info ? info.rows : members.map(u => ({ uid: u, min: 0, hit: 0 }));
   return html`<h3>Team quest<span class="tag ${info?.done ? "t-go" : ""}">${info?.done ? "Done" : fmtLeft(addDays(startOfWeek(now()), 7) - now())}</span></h3>
@@ -872,7 +874,7 @@ const togetherOk = invite => {
 };
 function togetherCard() {
   const title = tag => html`<h3>Study together${tag || ""}</h3>`, team = teamOf(S.uid);
-  if (!team) return html`${title()}<p class="lead">You're not on a team yet. New teams come on Sunday.</p>`;
+  if (!team) return html`${title()}<p class="lead">You're not on a team yet. New teams come ${R.nextTeams(S, now())}.</p>`;
   const [tid, t] = team, members = t.members || [];
   if (members.length < 2) return html`${title()}<p class="lead">You need a teammate for this.</p>`;
   const res = calc().togetherResults;
@@ -1033,14 +1035,14 @@ const filmWeek = () => R.filmOpen(S, now());
 function story() { const w = filmWeek(), s = w && R.weeklyStory(S, calc(), S.uid, w); return s && s.group.min > 0 ? s : null; }
 const seenFilm = () => `sc_film_${S.uid}`;
 function renderMe() {
-  const c = calc(), me = S.uid, ws = startOfWeek(now()), [from, to] = range("week"), week = totals(me, from, to), last = totals(me, addDays(ws, -7), ws);
-  const order = everyone().map(u => ({ u, pts: totals(u, from, to).pts })).sort((a, b) => b.pts - a.pts), rank = order.findIndex(x => x.u === me), ahead = order[rank - 1];
+  const c = calc(), me = S.uid, ws = startOfWeek(now()), [from, to] = range("week"), week = totals(me, from, to), last = totals(me, addDays(ws, -7), ws), rd = round();
+  const order = everyone().map(u => ({ u, pts: totals(u, rd.from, rd.to).pts })).sort((a, b) => b.pts - a.pts), rank = order.findIndex(x => x.u === me), ahead = order[rank - 1];
   const diff = (week.min - last.min) / 60, streak = R.currentStreak(c, me), sh = R.shop(c, me), list = mine();
   const done7 = story(), ready = done7 && store(seenFilm()) !== dayKey(done7.weekStart);
   $("storyTitle").textContent = ready ? "Your film of last week is ready" : done7 ? "Last week as a film" : "Your week is becoming a film";
   $("storySub").textContent = done7 ? `${dayDate(done7.weekStart)} to ${dayDate(addDays(done7.weekStart, 6))}. ${rule().filmDays === 1 ? "Only today" : `Until ${when(addDays(startOfWeek(now()), rule().filmDays) - 1, { weekday: "long" })} night`}.` : `It opens on Sunday${rule().filmDays === 1 ? ", for that day only" : ""}.`;
   $("storyTile").disabled = !done7;
-  paint($("meStats"), [["This week", `${hrs(week.min)} h`, `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} h on last week`], ["Points", Math.round(week.pts), week.pts ? `Rank ${rank + 1} of ${order.length}${rank ? `, ${Math.ceil(ahead.pts - week.pts)} behind ${nameOf(ahead.u)}` : ""}` : "Study to get on the board"], ["Streak", html`<span class="strk">${streak} day${streak === 1 ? "" : "s"}${raw(lamps(cityAt(), streak))}</span>`, sh.shield ? "Shield ready if you miss a day" : `Study ${rule().streakMin} minutes a day to keep it`]]
+  paint($("meStats"), [["This week", `${hrs(week.min)} h`, `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} h on last week`], [rd.weeks > 1 ? `Points, ${R.roundName(rd.weeks)}` : "Points", Math.round(order[rank]?.pts || 0), order[rank]?.pts ? `Rank ${rank + 1} of ${order.length}${rank ? `, ${Math.ceil(ahead.pts - order[rank].pts)} behind ${nameOf(ahead.u)}` : ""}` : "Study to get on the board"], ["Streak", html`<span class="strk">${streak} day${streak === 1 ? "" : "s"}${raw(lamps(cityAt(), streak))}</span>`, sh.shield ? "Shield ready if you miss a day" : `Study ${rule().streakMin} minutes a day to keep it`]]
     .map(([l, v, s]) => html`<div class="card"><div class="muted small">${l}</div><div class="num stat">${v}</div><div class="muted small">${s}</div></div>`));
 
   const a = S.active[me], liveMin = a ? studied(a) / 60000 : 0, today = dayKey(now());
@@ -1202,7 +1204,7 @@ function renderAdmin() {
   (drawCuts ||= createCuts({ box: $("cuts"), S, D, calc, now, nameOf, day: ms => when(ms, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }), ask, act, toast }))();
   (drawSettings ||= createSettings({ top: $("ruleTop"), box: $("ruleCards"), S, D, now, act, toast }))();
   const auto = now() >= R.WEEK_FROM, ids = Object.keys(S.teams); $("teamForm").hidden = $("shuffleCard").hidden = auto;
-  paint($("adminTeams"), auto ? html`<p class="muted small">New teams of two every Sunday, by themselves. Someone who joins in the middle of a week is paired with the next one who does.</p>${ids.map(id => html`<div class="invite"><span class="grow"><b>${S.teams[id].name}</b></span></div>`)}` : ids.length ? ids.map(id => { const t = S.teams[id]; return html`<div class="invite"><span class="grow"><b>${t.name}</b><small>${(t.members || []).map(nameOf).join(", ") || "No players"}</small></span><button class="btn" data-act="rename" data-id="${id}" data-f="ren:${id}">Rename</button><button class="btn" data-act="delTeam" data-id="${id}" data-f="del:${id}">Delete</button></div>`; }) : html`<p class="muted">No teams yet.</p>`);
+  paint($("adminTeams"), auto ? html`<p class="muted small">New teams of two ${R.restarts(S, now())}, by themselves. Someone who joins in between is paired with the next one who does.</p>${ids.map(id => html`<div class="invite"><span class="grow"><b>${S.teams[id].name}</b></span></div>`)}` : ids.length ? ids.map(id => { const t = S.teams[id]; return html`<div class="invite"><span class="grow"><b>${t.name}</b><small>${(t.members || []).map(nameOf).join(", ") || "No players"}</small></span><button class="btn" data-act="rename" data-id="${id}" data-f="ren:${id}">Rename</button><button class="btn" data-act="delTeam" data-id="${id}" data-f="del:${id}">Delete</button></div>`; }) : html`<p class="muted">No teams yet.</p>`);
   paint($("adminUsers"), everyone().map(u => html`<div class="invite">${av(u, 32)}<span class="grow"><b>${nameOf(u)}</b><small>@${S.users[u].username}</small></span>
     ${auto ? "" : html`<select data-assign="${u}" data-f="as:${u}" aria-label="Team of ${nameOf(u)}"><option value="">No team</option>${ids.map(id => html`<option value="${id}" ${teamOf(u)?.[0] === id ? raw("selected") : ""}>${S.teams[id].name}</option>`)}</select>`}
     ${S.active[u] ? html`<button class="btn" data-act="endTimer" data-id="${u}" data-f="end:${u}">End timer</button>` : ""}${u !== S.uid ? html`<button class="btn" data-act="remove" data-id="${u}" data-f="rm:${u}">Remove</button>` : ""}</div>`));
