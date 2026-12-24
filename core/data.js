@@ -199,7 +199,7 @@ export async function watch(cb, onLost = () => {}, loaded) {
   });
   live("users", collection(db, "users"), s => { users(s); noticeSwitch(raw.users[id]); });
   live("teams", collection(db, "teams"), all("teams", d => d.data()));
-  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {}, cuts: m.cuts || {}, gives: m.gives || {}, fixes: m.fixes || {}, rules: m.rules || {} }; });
+  live("meta", ref("meta", "settings"), s => { const m = s.exists() ? est(s) : {}; raw.meta = { questHours: m.questHours, koPoints: m.koPoints, seasonStartMs: ms(m.seasonStart), past: m.past || [], gone: m.gone || {}, came: m.came || {}, cuts: m.cuts || {}, gives: m.gives || {}, times: m.times || {}, fixes: m.fixes || {}, rules: m.rules || {} }; });
   for (const name of KEPT) live(name, query(collection(db, name), where("createdAt", ">=", Timestamp.fromMillis(at - LIVE_DAYS[name] * DAY))), all(name, d => challenge(est(d))));
   live("myflights", query(collection(db, "myflights"), where("uid", "==", id)), all("myflights", d => ({ ...challenge(est(d)), hidden: true })));
   live("weeks", query(collection(db, "weeks"), where("week", "in", open)), all("weeks", d => plainWeek(est(d))));
@@ -289,7 +289,7 @@ async function pack(id, at) {
 // and be paid for all of them. "Used" means the timer ran during that study-together. An earlier one only
 // blocks the next if the whole team finished it (same test as rules.js), so a retry after a failed try counts.
 const usedFor = (startMs, endMs, t) => startMs <= t.acceptedAtMs + START_WIN && endMs > t.acceptedAtMs;
-const finishedBy = (s, t) => s.startMs >= t.acceptedAtMs - MAX_MIN * 60000 && s.startMs <= t.acceptedAtMs + START_WIN
+const finishedBy = (s, t) => !s.given && s.startMs >= t.acceptedAtMs - MAX_MIN * 60000 && s.startMs <= t.acceptedAtMs + START_WIN
   && s.startMs + minAt(s, t.acceptedAtMs + START_WIN + t.minutes * 60000 + GRACE) * 60000 - Math.max(s.startMs, t.acceptedAtMs) >= t.minutes * 60000 - 60000;
 function fairTogether(data) {
   const out = {}, finished = {};
@@ -297,7 +297,7 @@ function fairTogether(data) {
   for (const [id, t] of list) {
     if (t.status === "accepted" && t.acceptedAtMs) {
       const members = teamsAt(data, t.acceptedAtMs)[t.team]?.members || [], done = finished[t.team] ||= [];
-      const studied = data.sessions.filter(s => members.includes(s.uid));
+      const studied = data.sessions.filter(s => !s.given && members.includes(s.uid));
       if (studied.some(s => usedFor(s.startMs, s.endMs, t) && done.some(x => usedFor(s.startMs, s.endMs, x)))) continue;
       if (members.every(u => studied.some(s => s.uid === u && finishedBy(s, t)))) done.push(t);
     }
@@ -533,10 +533,12 @@ export const setKoPoints = koPoints => adminDo(setDoc(ref("meta", "settings"), {
 export const cutPoints = (id, pts, at) => adminDo(setDoc(ref("meta", "settings"), { cuts: { ["c" + Math.round(now())]: { uid: id, pts, at, made: Math.round(now()) } } }, { merge: true }));
 // Adds a line with what changed, so everything from before keeps the numbers it began with (rules.js, ruleAt).
 export const setRules = x => { const from = Math.round(now()); return adminDo(setDoc(ref("meta", "settings"), { rules: { ["r" + from]: { ...x, from } } }, { merge: true })); };
-// The other two corrections work the same way: points given for a day, and minutes added to a session or taken off it (rules.js, givesOf and fixesOf).
+// The other corrections work the same way: points given for a day, and minutes added to a session or taken off it (rules.js, givesOf and fixesOf).
 export const givePoints = (id, pts, at) => adminDo(setDoc(ref("meta", "settings"), { gives: { ["g" + Math.round(now())]: { uid: id, pts, at, made: Math.round(now()) } } }, { merge: true }));
 export const fixMinutes = (id, min, at) => adminDo(setDoc(ref("meta", "settings"), { fixes: { ["f" + Math.round(now())]: { uid: id, min, at, made: Math.round(now()) } } }, { merge: true }));
-export const undoCorrection = (kind, id) => adminDo(updateDoc(ref("meta", "settings"), { [`${kind}.${id}`]: deleteField() })); // kind: cuts, gives or fixes
+// Hours for a day: given, or taken off (min below zero), also when there is no session that day (timesOf).
+export const giveTime = (id, min, at) => adminDo(setDoc(ref("meta", "settings"), { times: { ["t" + Math.round(now())]: { uid: id, min, at, made: Math.round(now()) } } }, { merge: true }));
+export const undoCorrection = (kind, id) => adminDo(updateDoc(ref("meta", "settings"), { [`${kind}.${id}`]: deleteField() })); // kind: cuts, gives, fixes or times
 export const setQuestHours = questHours => adminDo(setDoc(ref("meta", "settings"), { ...before(), questHours }, { merge: true }));
 // groups = { teamId or "new…": { name, members } }. reset also restarts team scores from now.
 export function saveTeams(groups, reset) {

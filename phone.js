@@ -1011,7 +1011,7 @@ function renderMe() {
   const totMin = Object.values(done).reduce((a, b) => a + b, 0);
   const totTgt = list.reduce((a, k) => a + (Number(targets[k]) || 0), 0);
   $("subjWeek").replaceChildren(head("Total this week", totMin, totTgt, "total", !!run));
-  $("subjWeek").append(...R.corrections(S, S.uid, addDays(startOfWeek(now()), -7)).map(x => el("p", "muted small", `The admin ${x.n > 0 ? x.unit === "minute" ? "added" : "gave you" : "took"} ${Math.abs(x.n)} ${x.unit}${Math.abs(x.n) === 1 ? "" : "s"}${x.n > 0 ? "" : " off"} for ${new Date(x.at).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" })}.`)));
+  $("subjWeek").append(...R.corrections(S, S.uid, addDays(startOfWeek(now()), -7)).map(x => el("p", "muted small", `The admin ${x.n > 0 ? x.unit === "minute" ? "added" : "gave you" : "took"} ${x.unit === "minute" && Math.abs(x.n) >= 60 ? hm(Math.abs(x.n)) : `${Math.abs(x.n)} ${x.unit}${Math.abs(x.n) === 1 ? "" : "s"}`}${x.n > 0 ? "" : " off"} for ${new Date(x.at).toLocaleDateString("en-US", { timeZone: TZ, weekday: "short", month: "short", day: "numeric" })}.`)));
   // One group per subject: its week against target, then its sessions.
   const open = $("mySessions")._open || ($("mySessions")._open = new Set());
   const groups = list.map(k => {

@@ -14,7 +14,7 @@
 //   oldTeams?: the teams the admin made, from before every week got its own pairs
 //   meta:     { seasonStartMs?, questHours?,
 //               past?: [{ until, teams: { id: [uid] }, quest, season }],   // how the teams and the quest were before each change
-//               cuts?, gives?, fixes?: the admin's corrections (cutsOf, givesOf, fixesOf),
+//               cuts?, gives?, fixes?, times?: the admin's corrections (cutsOf, givesOf, fixesOf, timesOf),
 //               gone?: { uid: ms }, came?: { uid: ms } }                  // people who were removed, when, and when they had joined
 // }
 // Anything may be left out.
@@ -88,8 +88,7 @@ export const BALANCE_FROM = WEEK_FROM;
 const balanced = ms => !(ms < BALANCE_FROM);
 export const comebackX = ms => balanced(ms) ? 1.25 : 1.5;
 // How many hours of study the ticket to a city takes: its distance from the city before, at so many kilometres for each hour (D-106).
-export const KM_FROM = cairoMs(2026, 12, 24); // three days before the new points: Pola wanted the right hours at once
-export const ticketHours = (data, city, ms) => { const r = ruleAt(data, ms); return !(ms < KM_FROM) ? Math.max(1, Math.round(km(ROUTE[city - 1], ROUTE[city]) / r.kmHour)) : r["t" + city]; };
+export const ticketHours = (data, city, ms) => { const r = ruleAt(data, ms); return balanced(ms) ? Math.max(1, Math.round(km(ROUTE[city - 1], ROUTE[city]) / r.kmHour)) : r["t" + city]; };
 // What a study together of so many minutes puts up and wins at that moment.
 export const togetherPay = (data, min, ms) => balanced(ms) ? Math.max(1, Math.round(min * ruleAt(data, ms).togetherPts / 60)) : togetherStake(min);
 // The stretch between two restarts: { from, to, weeks, n }, always from a Sunday to a Sunday. How long one lasts is what the admin's number said
@@ -115,7 +114,7 @@ const freshFrom = (data, ms) => ms >= WEEK_FROM ? round(data, ms).from : 0;
 export const DUEL_FREE_FROM = cairoMs(2026, 12, 24, 12);
 // Numbers the admin can change on the Admin page: [normal, lowest, highest, step]. meta/settings.rules holds one line per change:
 // { from, and what changed }. Everything goes by the numbers of the moment it began, so a change never touches what is past or running.
-// kmHour: how far one hour of study takes you. t1 to t5 were the hours for each ticket before KM_FROM. Flight times aren't here: they are the real ones.
+// kmHour: how far one hour of study takes you. t1 to t5 were the hours for each ticket before BALANCE_FROM. Flight times aren't here: they are the real ones.
 // longDay: study this many hours in one day and what you study after that pays double, for longMax hours at most.
 export const SETTINGS = {
   duelOpen: [0, 0, 23, 1], duelClose: [0, 0, 23, 1], duelHours: [24, 1, 48, 1], // no longer on the Admin page (D-105), kept for duels from before
@@ -191,7 +190,7 @@ export function surpriseBonus(id) {
 }
 
 // What a session really gets: only a session of 45 minutes or more can bring a surprise.
-export const surpriseFor = s => s.startMs >= FAIR_FROM && s.minutes < SURPRISE_MIN ? 0 : surpriseBonus(s.id);
+export const surpriseFor = s => s.given ? 0 : s.startMs >= FAIR_FROM && s.minutes < SURPRISE_MIN ? 0 : surpriseBonus(s.id);
 
 /* ---------- small helpers ---------- */
 const endOf = s => s.endMs ?? s.startMs + s.minutes * 60000;
@@ -204,6 +203,7 @@ const counted = (s, from, to, asOf) => {
   const real = Math.floor((Math.min(endOf(s), to) - Math.max(s.startMs, from)) / 60000), m = minAt(s, asOf);
   return real <= 0 ? 0 : Math.min(m, real + (s.was && endOf(s) <= to ? Math.max(0, m - s.was[0].minutes) : 0));
 };
+const timed = data => ({ ...data, sessions: (data.sessions || []).filter(s => !s.given) });
 const sessionsOf = (data, uid) => (data.sessions || []).filter(s => s.uid === uid);
 const list = obj => Object.entries(obj || {}).map(([id, x]) => ({ ...x, id }));
 // The teams, quest target and season as they were at a moment, so a shuffle or a new target never rewrites points already earned.
@@ -247,8 +247,8 @@ export function remember(data, nowMs) {
 const scoreFrom = (data, ms) => { const ws = round(data, ms).from, s = setup(data, ms).season; return s > ws && s <= ms ? s : ws; };
 // Study minutes that fall between two moments. by: sessions saved after it don't count, so a flight's result can't change later.
 // A duel or a flight counts only sessions started after it began: with a session that was already running, a break could carry earlier study into it.
-const before = (s, from) => from >= FAIR_FROM && s.startMs < from;
-// asOf: corrections made after it don't count either.
+const before = (s, from) => from >= FAIR_FROM && (s.given ? s.endMs : s.startMs) < from;
+// asOf: corrections made after it don't count either. Hours the admin gave count for a flight, never for a duel (timed).
 export const minutesIn = (data, uid, from, to, by = Infinity, asOf = by) => sessionsOf(data, uid).reduce((a, s) =>
   a + ((s.savedMs ?? endOf(s)) > by || before(s, from) ? 0 : counted(s, from, to, asOf)), 0);
 
@@ -410,20 +410,28 @@ export const cutsOf = data => list(data.meta?.cuts).filter(x => x.uid && x.pts >
 export const givesOf = data => list(data.meta?.gives).filter(x => x.uid && x.pts > 0 && x.pts <= GIVE_MAX && x.at > 0 && x.made > 0);
 // Minutes the admin added to a session or took off it: { uid, at: the start of the session, min: -179 to 60, made }
 export const fixesOf = data => list(data.meta?.fixes).filter(x => x.uid && Number.isInteger(x.min) && x.min && x.min <= FIX_MAX && x.min > -MAX_MIN && x.at > 0 && x.made > 0);
-export const GIVE_MAX = 100, FIX_MAX = 60;
+// Hours the admin gave for a day, or took off it (min below zero), with or without a session: { uid, at: a moment of that day, min, made }
+export const timesOf = data => list(data.meta?.times).filter(x => x.uid && Number.isInteger(x.min) && x.min && Math.abs(x.min) <= TIME_MAX && x.at > 0 && x.made > 0);
+export const GIVE_MAX = 100, FIX_MAX = 60, TIME_MAX = 600;
 // The sessions with those corrections in them. What is saved never changes: "was" keeps the earlier minutes and until when they held.
+// Given hours are a session of their own, marked "given", at the plain 10 points an hour. Hours taken off a day leave its last session first.
 export function withFixes(sessions, meta) {
-  const by = {}; for (const x of fixesOf({ meta }).sort((a, b) => a.made - b.made || (a.id < b.id ? -1 : 1))) (by[x.uid + ":" + x.at] ||= []).push(x);
-  return sessions.map(s => {
-    const fixes = by[s.uid + ":" + s.startMs]; if (!fixes) return s;
-    let minutes = s.minutes; const was = [];
-    for (const x of fixes) { was.push({ until: x.made, minutes }); minutes = Math.min(MAX_MIN, Math.max(1, minutes + x.min)); }
-    return { ...s, minutes, was };
-  });
+  const all = [...fixesOf({ meta }), ...timesOf({ meta }).map(x => ({ ...x, day: true }))].sort((a, b) => a.made - b.made || (a.id < b.id ? -1 : 1));
+  if (!all.length) return sessions;
+  const out = [...sessions], set = (i, minutes, made) => { const s = out[i]; if (s.minutes !== minutes || s.was) out[i] = { ...s, minutes, was: [...(s.was || []), { until: made, minutes: s.minutes }] }; };
+  for (const x of all) {
+    if (!x.day) { out.forEach((s, i) => { if (s.uid === x.uid && s.startMs === x.at && !s.given) set(i, Math.min(MAX_MIN, Math.max(1, s.minutes + x.min)), x.made); }); continue; }
+    if (x.min > 0) { out.push({ id: "given_" + x.id, uid: x.uid, given: true, startMs: Math.max(startOfDay(x.at), x.at - x.min * 60000), endMs: x.at, savedMs: x.at, minutes: x.min, mode: "pomo", subject: "Given by the admin", was: [{ until: x.made, minutes: 0 }] }); continue; }
+    let left = -x.min; const k = dayKey(x.at);
+    for (const [i] of out.map((s, i) => [i, s]).filter(([, s]) => s.uid === x.uid && dayKey(s.startMs) === k).sort((a, b) => b[1].startMs - a[1].startMs)) {
+      const n = Math.min(left, out[i].minutes); if (n > 0) { set(i, out[i].minutes - n, x.made); left -= n; }
+    }
+  }
+  return out;
 }
-// Everything the admin corrected for someone (or for all), newest first: { id, kind: "cuts" | "gives" | "fixes", uid, n: with its sign, unit, at, made }
+// Everything the admin corrected for someone (or for all), newest first: { id, kind: "cuts" | "gives" | "fixes" | "times", uid, n: with its sign, unit, at, made }
 export const corrections = (data, uid, since = 0) => [
-  ...cutsOf(data).map(x => ({ ...x, kind: "cuts", n: -x.pts, unit: "point" })), ...givesOf(data).map(x => ({ ...x, kind: "gives", n: x.pts, unit: "point" })), ...fixesOf(data).map(x => ({ ...x, kind: "fixes", n: x.min, unit: "minute" }))
+  ...timesOf(data).map(x => ({ ...x, kind: "times", n: x.min, unit: "minute" })), ...cutsOf(data).map(x => ({ ...x, kind: "cuts", n: -x.pts, unit: "point" })), ...givesOf(data).map(x => ({ ...x, kind: "gives", n: x.pts, unit: "point" })), ...fixesOf(data).map(x => ({ ...x, kind: "fixes", n: x.min, unit: "minute" }))
 ].filter(x => (!uid || x.uid === uid) && x.at >= since).sort((a, b) => b.made - a.made);
 
 /* ---------- everything ---------- */
@@ -433,7 +441,7 @@ export function compute(data, nowMs) {
   // Every point gained or lost with the moment it happened, to answer "did they have it then?"
   const add = (uid, at, pts, k) => (ledger[uid] || (ledger[uid] = [])).push({ at, pts, k });
   const bonus = (uid, at, k, pts, why, id) => { P(uid).bonus.push({ k, pts, why, id }); add(uid, at, pts, k); };
-  const asc = [...(data.sessions || [])].sort((a, b) => a.startMs - b.startMs);
+  const asc = [...(data.sessions || [])].sort((a, b) => a.startMs - b.startMs), ran = timed(data);
   // Points the admin took off for a mistake, like a timer left on. They leave the day of that study, but only count as gone from the moment
   // they were taken: a bet or duel from before that keeps its stake.
   for (const x of cutsOf(data)) if (x.made <= nowMs) bonus(x.uid, x.made, dayKey(x.at), -x.pts, "cut", x.id);
@@ -461,7 +469,8 @@ export function compute(data, nowMs) {
     while (bi < buys.length && buys[bi].atMs <= s.startMs) applyBuy(buys[bi++]);
     const w = W(s.uid), base = ptsFor(s), ws = scoreFrom(data, s.startMs), tm = teamOf({ teams: teamsAt(data, s.startMs) }, s.uid), tid = tm && tm[0];
     let extra = 0, kind = "";
-    if (tid && lastBehind(s.startMs, tid)) { extra = base * (comebackX(s.startMs) - 1); kind = "comeback"; }
+    if (s.given) ; // plain hours: no booster is used up and no comeback bonus
+    else if (tid && lastBehind(s.startMs, tid)) { extra = base * (comebackX(s.startMs) - 1); kind = "comeback"; }
     else {
       const bo = w.boosters.find(x => !x.used && x.atMs <= s.startMs);
       if (bo) { bo.used = s.id; extra = ptsFor({ ...s, minutes: Math.min(s.minutes, BOOST_MAX) }) * (BOOST_X - 1); kind = "booster"; }
@@ -596,7 +605,7 @@ export function compute(data, nowMs) {
       if (!DUEL_STAKES.includes(x.stake) || x.from === x.to) continue;
       if (Object.values(duelResults).some(r => from < r.to && [r.fromUid, r.toUid].some(u => u === x.from || u === x.to))) continue;
       if (busy(x.from, from) || busy(x.to, from) || !covers(x.from, x.stake, from) || !covers(x.to, x.stake, from)) continue;
-      const by = final > to ? final : Infinity, a = minutesIn(data, x.from, from, to, by), b = minutesIn(data, x.to, from, to, by);
+      const by = final > to ? final : Infinity, a = minutesIn(ran, x.from, from, to, by), b = minutesIn(ran, x.to, from, to, by);
       const over = nowMs >= final, win = over && (from < FAIR_FROM || Math.max(a, b) >= ruleAt(data, from).duelMin) ? (a > b ? "A" : b > a ? "B" : null) : null;
       duelResults[x.id] = { a, b, from, to, final, wait: nowMs >= to && !over, over, win, fromUid: x.from, toUid: x.to, stake: x.stake };
       for (const u of [x.from, x.to]) holds.push({ uid: u, from, to: final, stake: x.stake });
@@ -621,7 +630,7 @@ export function compute(data, nowMs) {
       const inWin = st => st >= from - MAX_MIN * 60000 && st <= from + START_WIN;
       const after = s => s.startMs + minAt(s, end) * 60000 - Math.max(s.startMs, from);
       const rows = members.map(u => {
-        const mine = asc.filter(s => s.uid === u && inWin(s.startMs) && s.startMs <= nowMs);
+        const mine = asc.filter(s => s.uid === u && !s.given && inWin(s.startMs) && s.startMs <= nowMs);
         const done = mine.find(s => after(s) >= need * 60000 - 60000);
         const early = mine.find(s => s.startMs + minAt(s, end) * 60000 > from && after(s) < need * 60000 - 60000);
         const a = data.active?.[u], live = a && inWin(a.startMs);
@@ -851,7 +860,7 @@ export function records(data, c, uid) {
     if (mine > 0 && Object.keys(c.per).every(u => totals(c, u, ws, we).pts <= mine)) crowns++;
   }
   return {
-    longestSession: Math.max(0, ...sessionsOf(data, uid).map(s => s.minutes)),
+    longestSession: Math.max(0, ...sessionsOf(timed(data), uid).map(s => s.minutes)),
     biggestDay: Math.max(0, ...days.map(([, d]) => d.min)),   // minutes
     bestWeek: Math.max(0, ...Object.values(week)),            // minutes
     longestStreak: Math.max(0, ...days.map(([, d]) => d.streak)),

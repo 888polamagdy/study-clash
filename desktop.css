@@ -472,7 +472,7 @@ body:not(.v-home) main{-webkit-mask-image:linear-gradient(#000 calc(100% - 144px
 @media (max-width:1240px){.strk{gap:8px;white-space:nowrap}.strk .lamps{gap:2px}.strk .lamps svg{width:16px;height:20px}}
 /* admin: fixing a mistake (core/admin.js) */
 .cutform{display:grid;gap:16px;align-items:end}.cutf{display:grid;gap:4px}.cutf>span{color:var(--t2);font-size:var(--s1)}.cutf :is(input,select){width:100%;margin:0}
-.cutlist:not(:empty){margin-top:16px}.cutrow{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--hair)}.cutrow .grow{flex:1;min-width:0}.cutrow b,.cutrow small{display:block}.cutrow b{font-weight:500}.cutrow small{color:var(--t2);font-size:var(--s1)}
+.cuttime{display:flex;align-items:center;gap:8px}.cuttime input{flex:1;min-width:0}.cutlist:not(:empty){margin-top:16px}.cutrow{display:flex;align-items:center;gap:16px;padding:12px 0;border-top:1px solid var(--hair)}.cutrow .grow{flex:1;min-width:0}.cutrow b,.cutrow small{display:block}.cutrow b{font-weight:500}.cutrow small{color:var(--t2);font-size:var(--s1)}
 .cutform{grid-template-columns:1fr 1fr 2fr 1fr 152px}#cuts>p{margin:0}#cuts .cutform{margin:16px 0 8px}#questForm{justify-content:flex-start}#questForm input{flex:0 0 96px}
 .setform{display:grid;gap:16px;margin-top:16px}.setline{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:24px 32px}.setform :is(input,select){height:40px}.setfoot{display:flex;gap:16px}
 /* Admin: each part shows only its title until it is opened. */
